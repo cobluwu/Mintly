@@ -57,8 +57,8 @@ export const PromoProgressCard: React.FC<PromoProgressCardProps> = ({
 
       <div className="space-y-2 pt-0.5">
         <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="font-medium text-[var(--ink)] tabular-nums">{progressLeft}</span>
-          <span className="text-[var(--muted)] tabular-nums">{progressRight}</span>
+          <span className="font-mono font-medium text-[var(--ink)] tabular-nums">{progressLeft}</span>
+          <span className="font-mono text-[var(--muted)] tabular-nums">{progressRight}</span>
         </div>
 
         <div className="h-2 w-full rounded-full bg-[var(--surface-track)] overflow-hidden">

@@ -7,21 +7,42 @@ import type {
 import { validateUpiVpaInline } from './offlineQueue';
 import { extractPersonalFirstName } from './homeDisplay';
 
+export type CircleIconKey =
+  | 'coffee'
+  | 'home'
+  | 'plane'
+  | 'utensils'
+  | 'car'
+  | 'sparkles'
+  | 'book'
+  | 'trophy';
+
 export interface CircleIconOption {
-  emoji: string;
+  id: CircleIconKey;
   label: string;
 }
 
 export const CIRCLE_ICON_OPTIONS: readonly CircleIconOption[] = [
-  { emoji: '☕', label: 'Chai & Hangouts' },
-  { emoji: '🏠', label: 'Hostel / Flat' },
-  { emoji: '✈️', label: 'Trip' },
-  { emoji: '🍕', label: 'Food & Mess' },
-  { emoji: '🚕', label: 'Commute' },
-  { emoji: '🎉', label: 'Fest & Outings' },
-  { emoji: '📚', label: 'Study Group' },
-  { emoji: '🏏', label: 'Sports' },
+  { id: 'coffee', label: 'Chai & Hangouts' },
+  { id: 'home', label: 'Hostel / Flat' },
+  { id: 'plane', label: 'Trip' },
+  { id: 'utensils', label: 'Food & Mess' },
+  { id: 'car', label: 'Commute' },
+  { id: 'sparkles', label: 'Fest & Outings' },
+  { id: 'book', label: 'Study Group' },
+  { id: 'trophy', label: 'Sports' },
 ] as const;
+
+const VALID_CIRCLE_ICON_KEYS = new Set<string>(CIRCLE_ICON_OPTIONS.map((o) => o.id));
+
+export function normalizeCircleIconKey(raw?: string | null): CircleIconKey | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (VALID_CIRCLE_ICON_KEYS.has(trimmed)) {
+    return trimmed as CircleIconKey;
+  }
+  return null;
+}
 
 export const CIRCLE_THEME_COLORS = [
   '#0B3B3A',
@@ -255,12 +276,12 @@ export function buildNewExpenseCircle(input: {
   };
 }
 
-export function formatCircleToggleLabel(circle: Pick<ExpenseCircle, 'name' | 'icon'>): string {
+export function formatCircleToggleLabel(circle: Pick<ExpenseCircle, 'name'>): string {
   const words = circle.name.trim().split(/\s+/).filter(Boolean);
   let shortLabel = circle.name.trim();
   if (shortLabel.length > 10) {
     const twoWords = words.slice(0, 2).join(' ');
     shortLabel = twoWords.length <= 10 ? twoWords : words[0].slice(0, 10);
   }
-  return circle.icon ? `${circle.icon} ${shortLabel}` : shortLabel;
+  return shortLabel;
 }

@@ -4,7 +4,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocFromServer,
   getDocs,
   getFirestore,
   serverTimestamp,
@@ -177,18 +176,6 @@ export function buildFirestorePreferencesPayload(uid: string, state: MintlyWorks
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionChecked || firestoreQuotaExhausted) return;
   connectionChecked = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (isQuotaOrRateError(error)) {
-      firestoreQuotaExhausted = true;
-      console.warn('Firestore free-tier quota or rate limit reached; using local storage.');
-      return;
-    }
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
 }
 
 export async function signInWithGoogle() {

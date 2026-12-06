@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   CheckCircle2,
   ChevronDown,
@@ -883,14 +885,20 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {heroAnalytics.hasPrevMonth ? (
               <span
-                className={`rounded-full text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1 tabular-nums ${
+                className={`rounded-full text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1 font-mono tabular-nums ${
                   heroAnalytics.deltaCents <= 0
                     ? 'bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30'
                     : 'bg-[var(--coral)]/22 text-[#FFDAD4] border border-[var(--coral)]/35'
                 }`}
               >
-                {heroAnalytics.deltaCents <= 0 ? '↓' : '↑'}{' '}
-                {fmtINR(Math.abs(heroAnalytics.deltaCents))} {t.activity.vsLastMonth}
+                {heroAnalytics.deltaCents <= 0 ? (
+                  <ArrowDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ArrowUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {fmtINR(Math.abs(heroAnalytics.deltaCents))} {t.activity.vsLastMonth}
+                </span>
               </span>
             ) : (
               <span className="rounded-full text-[11px] font-medium px-2.5 py-1 bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30">

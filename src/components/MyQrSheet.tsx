@@ -274,6 +274,14 @@ export const MyQrSheet: React.FC<MyQrSheetProps> = ({
       const ctx = exportCanvas.getContext('2d');
       if (!ctx) return;
 
+      const rootStyles = getComputedStyle(document.documentElement);
+      const sansFamily =
+        rootStyles.getPropertyValue('--font-sans').trim() ||
+        '"Instrument Sans", sans-serif';
+      const monoFamily =
+        rootStyles.getPropertyValue('--font-mono').trim() ||
+        '"JetBrains Mono", monospace';
+
       // Clean white branded poster card
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
@@ -283,12 +291,12 @@ export const MyQrSheet: React.FC<MyQrSheetProps> = ({
       ctx.fillRect(0, 0, exportCanvas.width, 132);
 
       ctx.fillStyle = '#A9D6B8';
-      ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+      ctx.font = `600 22px ${sansFamily}`;
       ctx.textAlign = 'center';
       ctx.fillText('MINTLY · UPI RECEIVE QR', 360, 56);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '600 32px system-ui, -apple-system, sans-serif';
+      ctx.font = `600 32px ${sansFamily}`;
       const headerLine =
         payerName && amountCents
           ? `Requesting ${fmtINR(amountCents)} from ${payerName}`
@@ -313,11 +321,11 @@ export const MyQrSheet: React.FC<MyQrSheetProps> = ({
 
       // Name & VPA beneath QR
       ctx.fillStyle = '#0E2B2B';
-      ctx.font = '600 34px system-ui, -apple-system, sans-serif';
+      ctx.font = `600 34px ${sansFamily}`;
       ctx.fillText(cleanName, 360, 706);
 
       ctx.fillStyle = '#4B6B68';
-      ctx.font = '500 24px ui-monospace, SFMono-Regular, monospace';
+      ctx.font = `500 24px ${monoFamily}`;
       ctx.fillText(cleanVpa, 360, 748);
 
       if (amountCents || note.trim()) {
@@ -325,12 +333,12 @@ export const MyQrSheet: React.FC<MyQrSheetProps> = ({
           .filter(Boolean)
           .join(' · ');
         ctx.fillStyle = '#0B3B3A';
-        ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+        ctx.font = `500 24px ${monoFamily}`;
         ctx.fillText(meta.slice(0, 48), 360, 804);
       }
 
       ctx.fillStyle = '#738C89';
-      ctx.font = '400 18px system-ui, -apple-system, sans-serif';
+      ctx.font = `400 18px ${sansFamily}`;
       ctx.fillText('Works with GPay, PhonePe, Paytm, BHIM & any UPI app', 360, 868);
 
       const dataUrl = exportCanvas.toDataURL('image/png');

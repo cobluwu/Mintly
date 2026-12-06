@@ -14,6 +14,7 @@ import {
   type CreateCirclePayload,
 } from '../lib/circles';
 import { validateUpiVpaInline } from '../lib/offlineQueue';
+import { CircleIcon } from './CircleIcon';
 import { OrbAvatar } from './ui';
 
 interface CreateCircleSheetProps {
@@ -293,25 +294,25 @@ export const CreateCircleSheet: React.FC<CreateCircleSheetProps> = ({
               className="grid grid-cols-8 gap-1.5 py-0.5"
             >
               {CIRCLE_ICON_OPTIONS.map((opt) => {
-                const active = selectedIcon === opt.emoji;
+                const active = selectedIcon === opt.id;
                 return (
                   <button
-                    key={opt.emoji}
+                    key={opt.id}
                     type="button"
                     aria-label={opt.label}
                     aria-pressed={active}
                     data-testid={`create-circle-icon-${opt.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     onClick={() => {
                       triggerHaptic(6);
-                      setSelectedIcon((curr) => (curr === opt.emoji ? '' : opt.emoji));
+                      setSelectedIcon((curr) => (curr === opt.id ? '' : opt.id));
                     }}
-                    className={`w-full aspect-square max-w-[40px] mx-auto rounded-full flex items-center justify-center text-base transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] ${
+                    className={`w-full aspect-square max-w-[40px] mx-auto rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] ${
                       active
-                        ? 'bg-[var(--sage-100)] ring-2 ring-[var(--teal-900)] scale-105'
-                        : 'bg-[var(--surface-l2)] border border-[var(--ink)]/10 hover:bg-[var(--surface-subtle)]'
+                        ? 'bg-[var(--sage-100)] text-[var(--teal-900)] dark:text-[var(--sage-300)] ring-2 ring-[var(--teal-900)] scale-105'
+                        : 'bg-[var(--surface-l2)] text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--ink)]/10 hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
-                    <span aria-hidden="true">{opt.emoji}</span>
+                    <CircleIcon iconKey={opt.id} className="w-[18px] h-[18px]" />
                   </button>
                 );
               })}

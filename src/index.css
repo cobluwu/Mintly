@@ -116,16 +116,25 @@ html.dark {
 }
 
 @layer base {
-  html {
+  html, body {
     font-family: var(--font-sans);
     background-color: var(--surface-subtle);
     color: var(--ink);
     -webkit-tap-highlight-color: transparent;
   }
 
-  h1, h2, h3, .font-display {
+  h1, h2, h3, .font-display, .mintly-type-display, .mintly-type-heading {
     font-family: var(--font-display);
     text-wrap: balance;
+  }
+
+  .mintly-type-body, .mintly-type-caption {
+    font-family: var(--font-sans);
+  }
+
+  .font-mono, .mintly-type-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
 
   .tabular-nums {

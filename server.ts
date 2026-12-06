@@ -113,7 +113,7 @@ async function startServer() {
           .status(200)
           .type('text/html')
           .send(
-            '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mintly — Preparing workspace</title><meta http-equiv="refresh" content="2"></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;background:linear-gradient(180deg,#F9FBFA,#E2EFE6,#ECE8D0);color:#0E2B2B;"><div style="text-align:center;padding:24px;border-radius:24px;background:rgba(255,255,255,0.85);max-width:340px;"><p style="margin:0 0 8px;font-weight:600;font-size:18px;">Starting Mintly…</p><p style="margin:0;font-size:13px;opacity:0.75;">Finishing fresh bundle build, refreshing automatically.</p></div><script>setTimeout(function(){window.location.reload();},1500);</script></body></html>'
+            '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mintly — Preparing workspace</title><meta http-equiv="refresh" content="2"><style>:root{--font-sans:"Instrument Sans",system-ui,-apple-system,sans-serif;}</style></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:var(--font-sans);background:linear-gradient(180deg,#F9FBFA,#E2EFE6,#ECE8D0);color:#0E2B2B;"><div style="text-align:center;padding:24px;border-radius:24px;background:rgba(255,255,255,0.85);max-width:340px;"><p style="margin:0 0 8px;font-weight:600;font-size:18px;">Starting Mintly…</p><p style="margin:0;font-size:13px;opacity:0.75;">Finishing fresh bundle build, refreshing automatically.</p></div><script>setTimeout(function(){window.location.reload();},1500);</script></body></html>'
           );
       }
 
@@ -124,10 +124,21 @@ async function startServer() {
       });
     });
 
-    app.listen(PORT, '0.0.0.0', () => {
+    const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`Mintly full-stack server running on http://0.0.0.0:${PORT}`);
-      triggerBackgroundBuild();
+      const isProduction = process.env.NODE_ENV === 'production';
+      if (!isProduction || !fs.existsSync(distIndex)) {
+        triggerBackgroundBuild();
+      }
     });
+
+    const shutdown = (signal: string) => {
+      console.log(`Mintly: received ${signal}, shutting down gracefully...`);
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(1), 10_000).unref();
+    };
+    process.once('SIGTERM', () => shutdown('SIGTERM'));
+    process.once('SIGINT', () => shutdown('SIGINT'));
   } else {
     // Only mount Vite dev middleware cleanly without intercepting /src/assets?import as image/jpeg.
     const { createServer: createViteServer } = await import('vite');
@@ -136,9 +147,17 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-    app.listen(PORT, '0.0.0.0', () => {
+    const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`Mintly full-stack server running on http://0.0.0.0:${PORT}`);
     });
+
+    const shutdown = (signal: string) => {
+      console.log(`Mintly: received ${signal}, shutting down gracefully...`);
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(1), 10_000).unref();
+    };
+    process.once('SIGTERM', () => shutdown('SIGTERM'));
+    process.once('SIGINT', () => shutdown('SIGINT'));
   }
 }
 

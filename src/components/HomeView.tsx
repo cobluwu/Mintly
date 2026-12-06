@@ -11,7 +11,7 @@ import {
   Coins,
   Laptop,
   PiggyBank,
-  Plus,
+  QrCode,
   RotateCcw,
   ScanLine,
   Users,
@@ -170,7 +170,7 @@ const SwipeableActivityRow: React.FC<{
 
         <div className="flex flex-col items-end gap-0.5 shrink-0">
           <span
-            className={`text-sm font-medium tabular-nums ${
+            className={`font-mono text-sm font-medium tabular-nums ${
               tx.status === 'reversed'
                 ? 'text-[var(--muted)] line-through'
                 : isTransfer
@@ -426,14 +426,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
               totalLabel={t.home.totalBalance}
               primaryActionLabel={t.home.addExpense}
               onPrimaryAction={() => onQuickAction('expense')}
-              onOpenMyQr={() => onQuickAction('my_qr')}
               onToggleFreeze={onToggleCardFreeze}
               onChangeDailyLimit={onChangeCardLimit}
             />
 
-            {/* Streamlined Lightweight Quick Actions (Scan, Add Expense, More overflow) */}
+            {/* Streamlined Quick Actions: distinct labeled Scan (pay) + My QR (receive) + More overflow */}
             <div aria-label={t.home.quickActions} className="space-y-2.5">
-              <div className="grid grid-cols-[1fr_1.35fr_1fr] gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <motion.button
                   type="button"
                   data-testid="home-scan-button"
@@ -451,17 +450,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                 <motion.button
                   type="button"
-                  data-testid="home-quick-expense-button"
+                  data-testid="home-my-qr-button"
                   whileTap={{ scale: 0.97 }}
                   transition={SPRING_BOUNCY}
                   onClick={() => {
                     triggerHaptic(8);
-                    onQuickAction('expense');
+                    onQuickAction('my_qr');
                   }}
-                  className="min-h-[48px] px-2.5 rounded-2xl bg-white/70 hover:bg-white/95 dark:bg-[#122120]/75 dark:hover:bg-[#172B29] border border-white/80 dark:border-white/12 text-[var(--ink)] flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
+                  className="min-h-[48px] px-2.5 rounded-2xl bg-white/75 hover:bg-white/95 dark:bg-[#122120]/80 dark:hover:bg-[#172B29] border border-white/80 dark:border-white/12 text-[var(--ink)] flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4 text-[var(--teal-900)] dark:text-[var(--sage-300)] shrink-0" />
-                  <span>{t.home.addExpense}</span>
+                  <QrCode className="w-4 h-4 text-[var(--teal-900)] dark:text-[var(--sage-300)] shrink-0" />
+                  <span>{isHi ? 'My QR' : 'My QR'}</span>
                 </motion.button>
 
                 <motion.button
@@ -612,7 +611,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <span className="text-[var(--ink)] font-medium truncate">
                         {t.categories[b.budget.category]}
                       </span>
-                      <span className="text-[var(--muted)] tabular-nums shrink-0">
+                      <span className="font-mono text-[var(--muted)] tabular-nums shrink-0">
                         {fmtINR(b.spentCents)} / {fmtINR(b.budget.limitCents)} ({pct}%)
                       </span>
                     </div>
@@ -804,7 +803,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <span className="font-medium text-[var(--ink)]">
                           {t.categories[b.budget.category]}
                         </span>
-                        <span className="text-[var(--muted)] tabular-nums">
+                        <span className="font-mono text-[var(--muted)] tabular-nums">
                           {fmtINR(b.spentCents)} / {fmtINR(b.budget.limitCents)}
                         </span>
                       </div>

@@ -59,6 +59,9 @@ Mintly ships with two built-in entry paths on first launch:
 
 ```text
 .
+├── Dockerfile                   # Multi-stage non-root Node 22 Alpine production image
+├── docker-compose.yml           # Production & optional dev-profile Compose services
+├── .dockerignore                # Excludes secrets, node_modules, and build artifacts
 ├── server.ts                    # Express entry point (API v1 + static/Vite serving + rate limiting)
 ├── vite.config.ts               # Vite + Tailwind v4 + Workbox PWA manifest & caching
 ├── firestore.rules              # Restrictive owner-only Firestore security rules
@@ -117,6 +120,34 @@ npm run build                         # Production Vite + PWA build into dist/
 npm run start                         # Production server (NODE_ENV=production tsx server.ts)
 npm run lint                          # TypeScript type-check (tsc --noEmit)
 npx tsx --test src/**/*.test.ts       # Run all 82 unit tests
+```
+
+### Running with Docker
+Mintly includes a multi-stage `Dockerfile` (non-root `node:22-alpine`, pre-built Vite PWA bundle + bundled Express server, built-in `/api/v1/health` healthcheck) and `docker-compose.yml`.
+
+```bash
+# 1. Optional: create .env with GEMINI_API_KEY (falls back cleanly if omitted)
+cp .env.example .env
+
+# 2. Build and start the production container on http://localhost:3000
+docker compose up --build -d
+
+# 3. View logs or stop
+docker compose logs -f mintly
+docker compose down
+```
+
+**Standalone Docker build & run:**
+```bash
+docker build -t mintly:latest .
+docker run -d --name mintly -p 3000:3000 \
+  -e GEMINI_API_KEY="your-key-here" \
+  mintly:latest
+```
+
+**Containerized development mode (Vite dev middleware + live source mount):**
+```bash
+docker compose --profile dev up mintly-dev
 ```
 
 ---

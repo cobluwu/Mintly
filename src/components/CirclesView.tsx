@@ -19,6 +19,7 @@ import {
 } from '../shared/finance';
 import { SPRING_BOUNCY, STAGGER_CONTAINER, STAGGER_ITEM, triggerHaptic } from '../shared/motion';
 import { formatCircleToggleLabel } from '../lib/circles';
+import { CircleIcon } from './CircleIcon';
 import {
   AvatarStack,
   EmptyState,
@@ -255,6 +256,9 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
       workspace.circles.map((circle) => ({
         value: circle.id,
         label: formatCircleToggleLabel(circle),
+        icon: circle.icon ? (
+          <CircleIcon iconKey={circle.icon} className="w-3.5 h-3.5 shrink-0" />
+        ) : undefined,
       })),
     [workspace.circles]
   );
@@ -359,7 +363,15 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
         options={
           circleOptions.length > 0
             ? circleOptions
-            : [{ value: activeCircle.id, label: formatCircleToggleLabel(activeCircle) }]
+            : [
+                {
+                  value: activeCircle.id,
+                  label: formatCircleToggleLabel(activeCircle),
+                  icon: activeCircle.icon ? (
+                    <CircleIcon iconKey={activeCircle.icon} className="w-3.5 h-3.5 shrink-0" />
+                  ) : undefined,
+                },
+              ]
         }
         mochiMood={mochiMood}
         onAvatarClick={() => onOpenSettings?.()}

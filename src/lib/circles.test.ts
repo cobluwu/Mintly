@@ -60,7 +60,7 @@ test('buildNewExpenseCircle includes self member first, deduplicates friends, an
     payload: {
       id: 'cir_hostel',
       name: 'Hostel Wing 4',
-      icon: '☕',
+      icon: 'coffee',
       members: [
         { name: 'Aarav', upiId: 'aarav@okicici' },
         { name: 'Priya', upiId: 'priya@okaxis' },
@@ -74,7 +74,7 @@ test('buildNewExpenseCircle includes self member first, deduplicates friends, an
 
   assert.equal(circle.id, 'cir_hostel');
   assert.equal(circle.name, 'Hostel Wing 4');
-  assert.equal(circle.icon, '☕');
+  assert.equal(circle.icon, 'coffee');
   assert.equal(circle.expenses.length, 0);
   assert.equal(circle.members.length, 3);
   assert.equal(circle.members[0].isSelf, true);
@@ -93,7 +93,7 @@ test('mintlyWorkspaceReducer CREATE_CIRCLE appends circle with ₹0 pool and log
     payload: {
       id: 'cir_mess_new',
       name: 'Mess Squad',
-      icon: '🍕',
+      icon: 'utensils',
       members: [{ name: 'Dev', upiId: 'dev@okbank' }],
     },
   });
@@ -101,7 +101,7 @@ test('mintlyWorkspaceReducer CREATE_CIRCLE appends circle with ₹0 pool and log
   assert.equal(next.circles.length, 1);
   assert.equal(next.circles[0].id, 'cir_mess_new');
   assert.equal(next.circles[0].name, 'Mess Squad');
-  assert.equal(next.circles[0].icon, '🍕');
+  assert.equal(next.circles[0].icon, 'utensils');
   assert.equal(next.circles[0].members.length, 2);
   assert.equal(next.circles[0].expenses.length, 0);
   assert.equal(next.auditLogs[0]?.action, 'CIRCLE_CREATED');
@@ -119,11 +119,8 @@ test('collectKnownCircleContacts deduplicates non-self friends across demo circl
   assert.equal(aaravCount, 1);
 });
 
-test('formatCircleToggleLabel keeps short labels clean with optional icon', () => {
+test('formatCircleToggleLabel keeps short labels clean', () => {
   assert.equal(formatCircleToggleLabel({ name: 'Goa Trip Gang' }), 'Goa Trip');
-  assert.equal(
-    formatCircleToggleLabel({ name: 'Hostel Wing 4', icon: '☕' }),
-    '☕ Hostel'
-  );
-  assert.equal(formatCircleToggleLabel({ name: 'Chai', icon: '☕' }), '☕ Chai');
+  assert.equal(formatCircleToggleLabel({ name: 'Hostel Wing 4' }), 'Hostel');
+  assert.equal(formatCircleToggleLabel({ name: 'Chai' }), 'Chai');
 });

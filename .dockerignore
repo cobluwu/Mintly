@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist.next/
+dist.prev/
+build/
+coverage/
+server.mjs
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
+# VCS, editor, OS & test artifacts
+.git/
+.gitignore
+.DS_Store
+*.log
+.playwright-cli/
+.aistudio/
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore

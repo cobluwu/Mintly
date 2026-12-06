@@ -240,19 +240,19 @@ export const AllowanceRunway: React.FC<AllowanceRunwayProps> = ({
       <div className="grid grid-cols-3 gap-2 pt-3.5 border-t border-[var(--hairline-soft)]">
         <div>
           <p className="text-[11px] text-[var(--muted)] truncate">{t.home.liquidCash}</p>
-          <p className="text-sm font-medium text-[var(--ink)] tabular-nums mt-0.5">
+          <p className="font-mono text-sm font-medium text-[var(--ink)] tabular-nums mt-0.5">
             {fmtINR(runway.liquidBalanceCents)}
           </p>
         </div>
         <div>
           <p className="text-[11px] text-[var(--muted)] truncate">{t.home.upcomingBills}</p>
-          <p className="text-sm font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums mt-0.5">
+          <p className="font-mono text-sm font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums mt-0.5">
             {fmtINR(runway.upcomingBillsCents)}
           </p>
         </div>
         <div>
           <p className="text-[11px] text-[var(--muted)] truncate">{t.home.spentCycle}</p>
-          <p className="text-sm font-medium text-[var(--ink)] tabular-nums mt-0.5">
+          <p className="font-mono text-sm font-medium text-[var(--ink)] tabular-nums mt-0.5">
             {fmtINR(runway.spentThisCycleCents)}
           </p>
         </div>
@@ -299,7 +299,7 @@ export const AllowanceRunway: React.FC<AllowanceRunwayProps> = ({
                         {t.home.duePrefix} {formatDateDDMMM(bill.nextDueIso)}
                       </span>
                     </div>
-                    <span className="font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums">
+                    <span className="font-mono font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums">
                       {fmtINR(bill.amountCents)}
                     </span>
                   </li>

@@ -378,7 +378,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
                 <div className="space-y-2">
                   <h2 className="font-display text-[26px] sm:text-[28px] font-medium tracking-[-0.025em] leading-[1.15] text-[var(--ink)]">
                     {t.coach.emptyInsightPrefix}{' '}
-                    <span className="text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums">
+                    <span className="font-mono font-semibold text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums">
                       {roundedDailySafeLabel}
                     </span>
                   </h2>

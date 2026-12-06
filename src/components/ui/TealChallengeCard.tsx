@@ -97,7 +97,7 @@ export const TealChallengeCard: React.FC<TealChallengeCardProps> = ({
         />
         <p className="text-[13px] text-white/70">
           Spent of{' '}
-          <span className="font-semibold text-white tabular-nums">
+          <span className="font-mono font-semibold text-white tabular-nums">
             {fmtINR(safeLimit)}
           </span>{' '}
           spend limit
@@ -144,7 +144,7 @@ export const TealChallengeCard: React.FC<TealChallengeCardProps> = ({
         </div>
 
         <p className="text-xs text-white/75 tabular-nums">
-          <span className="font-semibold text-white">
+          <span className="font-mono font-semibold text-white tabular-nums">
             {fmtINR(remainingCents)}
           </span>{' '}
           remaining

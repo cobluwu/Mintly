@@ -12,7 +12,6 @@ import {
   Lock,
   Minus,
   Plus,
-  QrCode,
   RotateCw,
   SlidersHorizontal,
   Snowflake,
@@ -39,7 +38,6 @@ interface CardCarouselProps {
   onChangeDailyLimit: (accountId: string, nextLimitCents: number) => void;
   onPrimaryAction?: () => void;
   primaryActionLabel?: string;
-  onOpenMyQr?: () => void;
 }
 
 interface AccountTheme {
@@ -442,7 +440,6 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
   onChangeDailyLimit,
   onPrimaryAction,
   primaryActionLabel = 'Add Expense',
-  onOpenMyQr,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -487,9 +484,14 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
         {/* Top Notch Strip: Holder Name / Total Across Accounts left, optional account digits/UPI right */}
         <div className="relative flex items-center justify-between px-3.5 pt-1 pb-0.5 text-xs gap-2">
           <span className="font-medium text-[var(--ink)] truncate">
-            {totalBalancePaise !== undefined
-              ? `${totalLabel}: ${fmtINR(totalBalancePaise)}`
-              : holderName}
+            {totalBalancePaise !== undefined ? (
+              <>
+                {totalLabel}:{' '}
+                <span className="font-mono tabular-nums">{fmtINR(totalBalancePaise)}</span>
+              </>
+            ) : (
+              holderName
+            )}
           </span>
           {rightHeaderLabel && (
             <span className="font-mono text-[var(--muted)] tabular-nums shrink-0 truncate max-w-[140px]">
@@ -553,24 +555,6 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
             <Plus className="w-4 h-4 stroke-[2.25] shrink-0" />
             <span>{primaryActionLabel}</span>
           </motion.button>
-
-          {onOpenMyQr && (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.94 }}
-              transition={SPRING_BOUNCY}
-              onClick={() => {
-                triggerHaptic(8);
-                onOpenMyQr();
-              }}
-              aria-label="My QR"
-              title="My QR"
-              data-testid="home-my-qr-button"
-              className="min-h-[44px] min-w-[44px] w-11 h-11 shrink-0 rounded-full bg-[var(--surface-l2)] hover:bg-[var(--sage-100)]/70 dark:hover:bg-[#172B29] text-[var(--teal-900)] dark:text-[var(--sage-300)] shadow-[0_8px_20px_-8px_rgba(14,43,43,0.18)] border border-[var(--hairline-soft)] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <QrCode className="w-[18px] h-[18px]" />
-            </motion.button>
-          )}
         </div>
       </div>
     </section>

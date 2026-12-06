@@ -105,7 +105,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
             >
               <span>{activeDay.label}</span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
+              <span className="font-mono tabular-nums">
                 {fmtINR(activeDay.spentCents)}
               </span>
               <span className="text-[11px] text-[#A9D6B8]">
@@ -127,7 +127,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
       </div>
 
       <div className="h-32 w-full min-w-[200px]">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height={128} minWidth={200}>
           <BarChart
             data={data}
             margin={{ top: 8, right: 4, left: 4, bottom: 0 }}
@@ -137,7 +137,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
               dataKey="label"
               axisLine={false}
               tickLine={false}
-              tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'Instrument Sans' }}
+              tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'var(--font-sans)' }}
             />
             <Bar
               dataKey="spentCents"
@@ -180,7 +180,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
               onClick={() => handleToggleDay(day.dayKey)}
               aria-pressed={active}
               aria-label={`${day.label} ${fmtINR(day.spentCents)}`}
-              className={`min-h-[30px] rounded-full text-[11px] tabular-nums transition-colors cursor-pointer ${
+              className={`min-h-[30px] rounded-full font-mono text-[11px] tabular-nums transition-colors cursor-pointer ${
                 active
                   ? 'bg-[var(--teal-900)] text-white font-medium'
                   : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--sage-100)]/50'

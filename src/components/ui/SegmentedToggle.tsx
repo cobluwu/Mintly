@@ -5,6 +5,7 @@ import { SPRING_BOUNCY, triggerHaptic } from '../../shared/motion';
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  icon?: React.ReactNode;
 }
 
 interface SegmentedToggleProps<T extends string> {
@@ -57,7 +58,10 @@ export function SegmentedToggle<T extends string>({
                 className="absolute inset-0 rounded-full bg-[var(--surface-l2)] shadow-[0_6px_16px_-6px_rgba(14,43,43,0.22)]"
               />
             )}
-            <span className="relative z-10">{opt.label}</span>
+            <span className="relative z-10 inline-flex items-center gap-1.5">
+              {opt.icon}
+              <span>{opt.label}</span>
+            </span>
           </motion.button>
         );
       })}

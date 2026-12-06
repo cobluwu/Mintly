@@ -19,13 +19,17 @@
       rel="stylesheet"
     />
     <style>
+      :root {
+        --font-sans: "Instrument Sans", system-ui, -apple-system, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      }
       #mintly-boot-shell {
         min-height: 100vh;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 24px;
-        font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
+        font-family: var(--font-sans);
         background: linear-gradient(180deg, #F9FBFA 0%, #E2EFE6 52%, #ECE8D0 100%);
         color: #0E2B2B;
       }

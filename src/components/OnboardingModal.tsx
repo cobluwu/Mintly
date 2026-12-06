@@ -1282,12 +1282,16 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                   onClick={() => void handleRegisterOnboardingBio()}
                   className="w-full min-h-[46px] px-4 rounded-2xl bg-[var(--sage-100)] hover:opacity-90 disabled:opacity-50 text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Fingerprint className="w-4 h-4" />
+                  {bioCredentialId ? (
+                    <Check className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Fingerprint className="w-4 h-4 shrink-0" />
+                  )}
                   <span>
                     {bioBusy
                       ? 'Checking device biometrics…'
                       : bioCredentialId
-                        ? 'Biometric registered ✓'
+                        ? 'Biometric registered'
                         : 'Enable Face ID / Fingerprint'}
                   </span>
                 </button>
