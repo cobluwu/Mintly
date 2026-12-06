@@ -410,21 +410,10 @@ export const CirclesView: React.FC<CirclesViewProps> = ({
         <TealFeatureCard
           ariaLabel={`${activeCircle.name} net summary`}
           clean
+          glowBackground={heroGlow}
           noPadding
-          className="relative overflow-hidden"
         >
-          {/* Full-bleed edge-to-edge glow + delicate top arc — zero grain, zero dot grid */}
-          <div
-            aria-hidden="true"
-            style={{ background: heroGlow }}
-            className="pointer-events-none absolute inset-0 rounded-[28px]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
-          />
-
-          <div className="relative z-10 px-6 py-6 space-y-6">
+          <div className="px-6 py-6 space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1.5 min-w-0">
                 <p

@@ -91,15 +91,21 @@ export const WhiteCard: React.FC<CardProps> = ({
   );
 };
 
+const DEFAULT_CLEAN_HERO_GLOW =
+  'radial-gradient(circle at 82% 18%, rgba(124, 218, 162, 0.22) 0%, rgba(124, 218, 162, 0) 64%)';
+
 /**
  * L3 Elevation: Deep Teal Feature Card
- * 28px radius, pixel-grid texture overlay, subtle radial glow, inner highlight line, soft shadow.
+ * Canonical dark teal hero surface shared across Activity, Plans, Circles, and Coach.
+ * Pass `clean` for the modern gradient + soft radial glow + top hairline hero style.
  */
 export const TealFeatureCard: React.FC<
   CardProps & {
     showDotGrid?: boolean;
     overflowVisible?: boolean;
     clean?: boolean;
+    showHeroGlow?: boolean;
+    glowBackground?: string;
     backgroundDecoration?: React.ReactNode;
   }
 > = ({
@@ -111,22 +117,39 @@ export const TealFeatureCard: React.FC<
   showDotGrid = true,
   overflowVisible = false,
   clean = false,
+  showHeroGlow = true,
+  glowBackground,
   backgroundDecoration,
   ariaLabel,
+  testId,
 }) => {
   const shouldPad = padded && !noPadding;
   return (
     <Tag
       aria-label={ariaLabel}
+      data-testid={testId}
       className={`${
         clean
           ? 'bg-gradient-to-br from-[#0E4442] via-[#0B3B3A] to-[#072928] shadow-[0_14px_30px_-20px_rgba(11,59,58,0.34)] dark:from-[#124D4A] dark:via-[#0D3C3A] dark:to-[#082928]'
           : 'mintly-elevation-l3'
       } rounded-[28px] text-white relative ${
         overflowVisible ? 'overflow-visible' : 'overflow-hidden'
-      } ${shouldPad ? 'p-5' : ''} ${className}`}
+      } ${shouldPad ? 'p-6' : ''} ${className}`}
     >
-      {!clean && (
+      {clean ? (
+        showHeroGlow && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[28px] overflow-hidden"
+          >
+            <div
+              style={{ background: glowBackground ?? DEFAULT_CLEAN_HERO_GLOW }}
+              className="absolute inset-0"
+            />
+            <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+          </div>
+        )
+      ) : (
         <div
           aria-hidden="true"
           className="absolute inset-0 rounded-[28px] overflow-hidden pointer-events-none"

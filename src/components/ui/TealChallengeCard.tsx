@@ -57,7 +57,7 @@ export const TealChallengeCard: React.FC<TealChallengeCardProps> = ({
   const pinLeftPercent = Math.max(8, Math.min(94, Math.round(ratio * 100)));
 
   return (
-    <TealFeatureCard className="space-y-5">
+    <TealFeatureCard clean className="space-y-5">
       {/* Top Row: Title + Circular Outlined Button */}
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-medium text-white/80">{title}</p>
@@ -104,21 +104,36 @@ export const TealChallengeCard: React.FC<TealChallengeCardProps> = ({
         </p>
       </div>
 
-      {/* Segmented Block Bar with Marker Pin */}
-      <div className="pt-4 pb-1 space-y-2.5">
-        <div className="relative">
+      {/* Segmented Block Bar with Labeled Marker Pin */}
+      <div className="pt-2 pb-1 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-white/75">
+          <span className="font-medium">Limit used</span>
+          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-white/85">
+            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+            <span>{Math.round(ratio * 100)}% used</span>
+          </span>
+        </div>
+
+        <div className="relative pt-2.5">
           <motion.div
             initial={{ left: '8%' }}
             animate={{ left: `${pinLeftPercent}%` }}
             transition={SPRING_BOUNCY}
             aria-hidden="true"
-            className="absolute -top-3.5 -translate-x-1/2 flex flex-col items-center z-20 pointer-events-none"
+            className="absolute top-0 -translate-x-1/2 flex flex-col items-center z-20 pointer-events-none"
           >
             <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
-            <span className="w-[2px] h-11 bg-white rounded-full" />
+            <span className="w-[2px] h-9 bg-white rounded-full" />
           </motion.div>
 
-          <div className="relative h-8 rounded-lg overflow-hidden bg-white/[0.08]">
+          <div
+            role="progressbar"
+            aria-label={`${title} spend limit used`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(ratio * 100)}
+            className="relative h-7 rounded-lg overflow-hidden bg-white/[0.08]"
+          >
             <motion.div
               initial={{ width: '8%' }}
               animate={{ width: `${pinLeftPercent}%` }}

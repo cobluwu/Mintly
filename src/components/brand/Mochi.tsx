@@ -55,13 +55,12 @@ const HIGHLIGHT_SPRING = {
 function getMoodGlanceOffset(mood: MochiMood): { x: number; y: number } {
   switch (mood) {
     case 'thinking':
-      return { x: 2.35, y: -2.55 };
+      return { x: 1.6, y: -1.4 };
     case 'proud':
-      return { x: 0, y: -2.35 };
+      return { x: 0, y: -1.2 };
     case 'worried':
-      return { x: 0, y: 0.9 };
+      return { x: 0, y: 0.35 };
     case 'chill':
-      return { x: 0, y: 0.85 };
     default:
       return { x: 0, y: 0 };
   }
@@ -99,14 +98,14 @@ export const Mochi: React.FC<MochiProps> = ({
 
   const pillHeight =
     mood === 'chill'
-      ? 14.8
+      ? 17.6
       : mood === 'worried'
-        ? 16.4
+        ? 16.8
         : mood === 'thinking'
-          ? 17.8
+          ? 18.2
           : MOCHI_EYE_GEOMETRY.heightPct;
-  const pillY = mood === 'chill' ? -5.8 : -pillHeight / 2;
-  const pillCenterY = pillY + pillHeight / 2;
+  const pillY = -pillHeight / 2;
+  const pillCenterY = 0;
 
   const restHighlight = computeHighlightDotOffset(0, 0, pillHeight, pillY, false);
   const rawHighlightX = useMotionValue(restHighlight.x);
@@ -544,13 +543,13 @@ export const Mochi: React.FC<MochiProps> = ({
                 id: 'left',
                 cx: MOCHI_EYE_GEOMETRY.left.cxPct,
                 cy: MOCHI_EYE_GEOMETRY.left.cyPct,
-                tiltDeg: mood === 'worried' ? -13 : 0,
+                tiltDeg: 0,
               },
               {
                 id: 'right',
                 cx: MOCHI_EYE_GEOMETRY.right.cxPct,
                 cy: MOCHI_EYE_GEOMETRY.right.cyPct,
-                tiltDeg: mood === 'worried' ? 13 : 0,
+                tiltDeg: 0,
               },
             ].map((eye) => (
               <g

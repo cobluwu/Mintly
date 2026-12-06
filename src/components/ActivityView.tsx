@@ -42,6 +42,9 @@ import {
   triggerHaptic,
 } from '../shared/motion';
 import { CategoryGlyph } from './CategoryArt';
+import { isZeroDataRunwayState } from '../lib/homeDisplay';
+import { resolveActivityHeroPresentation } from '../lib/activityHero';
+import { Mochi } from './brand/Mochi';
 import { resolveMochiMood } from './brand/mochiLogic';
 import {
   Chip,
@@ -651,11 +654,19 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     [workspace.accounts]
   );
 
-  const mochiPoseMood = resolveMochiMood({
-    runway,
-    budgets,
-    vaults: workspace.vaults,
-  }).mood;
+  const isZeroData = isZeroDataRunwayState({
+    transactions: workspace.transactions,
+    liquidBalanceCents: runway.liquidBalanceCents,
+    spentThisCycleCents: runway.spentThisCycleCents,
+  });
+
+  const mochiPoseMood = isZeroData
+    ? 'chill'
+    : resolveMochiMood({
+        runway,
+        budgets,
+        vaults: workspace.vaults,
+      }).mood;
 
   // Monthly category shares + Today day-of-month marker for TealFeatureCard Hero
   const heroAnalytics = useMemo(() => {
@@ -664,7 +675,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     const currentMonthKey = monthlyReport.monthKey;
     const [yr, mo, dy] = todayIst.split('-').map(Number);
     const daysInMonth = yr && mo ? new Date(Date.UTC(yr, mo, 0)).getUTCDate() : 30;
-    const todayPercent = Math.max(8, Math.min(94, Math.round(((dy || 15) / daysInMonth) * 100)));
+    const dayOfMonth = dy || 15;
+    const todayPercent = Math.max(8, Math.min(94, Math.round((dayOfMonth / daysInMonth) * 100)));
 
     const totals = new Map<SpendingCategory, number>();
     for (const tx of workspace.transactions) {
@@ -718,6 +730,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         : 0;
 
     return {
+      dayOfMonth,
+      daysInMonth,
       todayPercent,
       barSegments,
       topFourLegend: topFour,
@@ -730,6 +744,34 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
       hasPrevMonth: monthlyReport.previousMonthSpentCents > 0,
     };
   }, [workspace.transactions, monthlyReport, t.categories, t.activity.moreCategories]);
+
+  const heroPresentation = useMemo(
+    () =>
+      resolveActivityHeroPresentation({
+        totalSpentCents: heroAnalytics.totalSpentInHeroCents,
+        totalIncomeCents: heroAnalytics.totalIncomeInHeroCents,
+        totalSavedCents: heroAnalytics.totalSavedInHeroCents,
+        previousMonthSpentCents: monthlyReport.previousMonthSpentCents,
+        daysRemaining: runway.daysRemaining,
+        dayOfMonth: heroAnalytics.dayOfMonth,
+        daysInMonth: heroAnalytics.daysInMonth,
+        language: workspace.profile.language,
+        thisMonthLabel: t.activity.thisMonthSoFar,
+        vsLastMonthLabel: t.activity.vsLastMonth,
+      }),
+    [
+      heroAnalytics.totalSpentInHeroCents,
+      heroAnalytics.totalIncomeInHeroCents,
+      heroAnalytics.totalSavedInHeroCents,
+      heroAnalytics.dayOfMonth,
+      heroAnalytics.daysInMonth,
+      monthlyReport.previousMonthSpentCents,
+      runway.daysRemaining,
+      workspace.profile.language,
+      t.activity.thisMonthSoFar,
+      t.activity.vsLastMonth,
+    ]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -850,137 +892,190 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         }
       />
 
-      {/* HERO (L3): "This month so far" Deep Teal Feature Card */}
+      {/* HERO (L3): Shared clean TealFeatureCard aligned with Coach, Plans, and Circles */}
       <motion.div variants={STAGGER_ITEM}>
-        <TealFeatureCard className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-[13px] font-medium text-white/80">{t.activity.thisMonthSoFar}</p>
-              <StatBlock
-                label=""
-                valueCents={heroAnalytics.totalSpentInHeroCents}
-                tone="dark"
-                size="lg"
-                className="[&>p:first-child]:hidden"
-              />
-            </div>
-
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.94 }}
-              transition={SPRING_BOUNCY}
-              onClick={() => {
-                triggerHaptic(8);
-                onOpenReport();
-              }}
-              aria-label={t.extras.moneyReport}
-              title={t.extras.moneyReport}
-              className="w-11 h-11 rounded-full border border-white/18 bg-white/[0.06] hover:bg-white/[0.12] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+        <TealFeatureCard
+          ariaLabel="Monthly activity summary"
+          testId="activity-hero-card"
+          clean
+          className="space-y-4"
+        >
+          {heroPresentation.mode === 'empty' ? (
+            <div
+              data-testid="activity-hero-empty"
+              className="flex items-center gap-4 py-1"
             >
-              <BarChart3 className="w-4 h-4" />
-            </motion.button>
-          </div>
-
-          {/* Delta Chip vs Last Month */}
-          <div className="flex flex-wrap items-center gap-2">
-            {heroAnalytics.hasPrevMonth ? (
-              <span
-                className={`rounded-full text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1 font-mono tabular-nums ${
-                  heroAnalytics.deltaCents <= 0
-                    ? 'bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30'
-                    : 'bg-[var(--coral)]/22 text-[#FFDAD4] border border-[var(--coral)]/35'
-                }`}
-              >
-                {heroAnalytics.deltaCents <= 0 ? (
-                  <ArrowDown className="w-3 h-3 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ArrowUp className="w-3 h-3 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {fmtINR(Math.abs(heroAnalytics.deltaCents))} {t.activity.vsLastMonth}
-                </span>
-              </span>
-            ) : (
-              <span className="rounded-full text-[11px] font-medium px-2.5 py-1 bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30">
-                {t.activity.activeMonthlyCycle}
-              </span>
-            )}
-            {monthlyReport.topCategory && (
-              <span className="text-[11px] text-white/70">
-                {t.activity.topPrefix}: {t.categories[monthlyReport.topCategory]}
-              </span>
-            )}
-          </div>
-
-          {/* Segmented Category Share Bar + Today Pin Marker */}
-          <div className="pt-3 pb-1 space-y-3">
-            <div className="relative">
-              <div
-                aria-hidden="true"
-                style={{ left: `${heroAnalytics.todayPercent}%` }}
-                className="absolute -top-3.5 -translate-x-1/2 flex flex-col items-center z-20 pointer-events-none"
-              >
-                <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
-                <span className="w-[2px] h-11 bg-white rounded-full" />
-              </div>
-
-              <div
-                aria-label="Category spending breakdown"
-                className="relative h-8 rounded-lg overflow-hidden bg-white/[0.08] flex gap-[3px] p-[2px]"
-              >
-                {heroAnalytics.barSegments.length > 0 ? (
-                  heroAnalytics.barSegments.map((seg, idx) => (
-                    <div
-                      key={`${seg.key}-${idx}`}
-                      title={`${seg.label}: ${fmtINR(seg.amountCents)}`}
-                      style={{
-                        width: `${seg.percent}%`,
-                        backgroundColor: seg.color,
-                      }}
-                      className="h-full rounded-[5px] transition-all"
-                    />
-                  ))
-                ) : (
-                  <div className="h-full w-full rounded-[5px] bg-white/10" />
-                )}
+              <Mochi mood="chill" size={56} surface="dark" interactive={false} />
+              <div className="min-w-0 space-y-1">
+                <p className="font-display text-lg font-medium tracking-[-0.02em] text-white">
+                  {heroPresentation.eyebrow}
+                </p>
+                <p className="text-xs leading-relaxed text-white/75">
+                  {heroPresentation.lowDataNote}
+                </p>
               </div>
             </div>
-
-            {/* Clean Top-4 Legend + Single "+N more" Chip Opening Breakdown Sheet */}
-            {heroAnalytics.topFourLegend.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[11px] leading-snug text-white/85">
-                {heroAnalytics.topFourLegend.map((seg) => (
-                  <span
-                    key={seg.key}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <p
+                    data-testid="activity-hero-eyebrow"
+                    className="text-[13px] font-medium text-white/75"
                   >
-                    <span
-                      style={{ backgroundColor: seg.color }}
-                      className="w-2 h-2 rounded-full shrink-0"
-                    />
-                    <span>{seg.label}</span>
-                    <span className="font-mono text-white/70 tabular-nums">
-                      {fmtINR(seg.amountCents)}
-                    </span>
-                  </span>
-                ))}
+                    {heroPresentation.eyebrow}
+                  </p>
+                  <StatBlock
+                    label=""
+                    valueCents={heroPresentation.headlineAmountCents}
+                    signed={heroPresentation.headlineSigned}
+                    tone="dark"
+                    size="lg"
+                    className="[&>p:first-child]:hidden"
+                  />
+                </div>
 
-                {heroAnalytics.remainingCount > 0 && (
-                  <button
-                    type="button"
-                    data-testid="activity-more-categories"
-                    onClick={() => {
-                      triggerHaptic(6);
-                      setBreakdownSheetOpen(true);
-                    }}
-                    className="min-h-[44px] inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/22 border border-white/25 px-3.5 text-[11px] font-medium text-white cursor-pointer transition-colors whitespace-nowrap"
-                  >
-                    +{heroAnalytics.remainingCount} {t.activity.moreCategories}
-                  </button>
-                )}
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_BOUNCY}
+                  onClick={() => {
+                    triggerHaptic(8);
+                    onOpenReport();
+                  }}
+                  aria-label={t.extras.moneyReport}
+                  title={t.extras.moneyReport}
+                  className="w-11 h-11 rounded-full border border-white/18 bg-white/[0.06] hover:bg-white/[0.12] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <BarChart3 className="w-4 h-4" />
+                </motion.button>
               </div>
-            )}
-          </div>
+
+              {/* Informative Status Badge (Delta vs Last Month OR Cycle Days Left — never placeholder copy) */}
+              {(heroPresentation.statusBadge ||
+                (heroPresentation.mode === 'active_spending' && monthlyReport.topCategory)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {heroPresentation.statusBadge && (
+                    <span
+                      data-testid="activity-hero-badge"
+                      className={`rounded-full text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1 font-mono tabular-nums ${
+                        heroPresentation.statusBadge.tone === 'coral'
+                          ? 'bg-[var(--coral)]/22 text-[#FFDAD4] border border-[var(--coral)]/35'
+                          : 'bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30'
+                      }`}
+                    >
+                      {heroPresentation.statusBadge.kind === 'delta' &&
+                        (heroPresentation.statusBadge.direction === 'down' ? (
+                          <ArrowDown className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        ))}
+                      <span>{heroPresentation.statusBadge.label}</span>
+                    </span>
+                  )}
+                  {heroPresentation.mode === 'active_spending' && monthlyReport.topCategory && (
+                    <span className="text-[11px] text-white/70">
+                      {t.activity.topPrefix}: {t.categories[monthlyReport.topCategory]}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Labeled Category Share Bar + Today Pin + Legend (only when real spend exists) */}
+              {heroPresentation.showCategoryBar && heroAnalytics.barSegments.length > 0 ? (
+                <div className="pt-1 pb-0.5 space-y-3" data-testid="activity-category-bar-section">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-white/75">
+                    <span className="font-medium">{heroPresentation.barCaptionLeft}</span>
+                    <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-white/80">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-white shrink-0"
+                      />
+                      <span>{heroPresentation.barCaptionRight}</span>
+                    </span>
+                  </div>
+
+                  <div className="relative pt-2.5">
+                    <div
+                      aria-hidden="true"
+                      style={{ left: `${heroAnalytics.todayPercent}%` }}
+                      className="absolute top-0 -translate-x-1/2 flex flex-col items-center z-20 pointer-events-none"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
+                      <span className="w-[2px] h-9 bg-white rounded-full" />
+                    </div>
+
+                    <div
+                      role="img"
+                      aria-label={`${heroPresentation.barCaptionLeft}: ${heroAnalytics.barSegments
+                        .map((seg) => `${seg.label} ${fmtINR(seg.amountCents)}`)
+                        .join(', ')}. ${heroPresentation.barCaptionRight}.`}
+                      className="relative h-7 rounded-lg overflow-hidden bg-white/[0.08] flex gap-[3px] p-[2px]"
+                    >
+                      {heroAnalytics.barSegments.map((seg, idx) => (
+                        <div
+                          key={`${seg.key}-${idx}`}
+                          title={`${seg.label}: ${fmtINR(seg.amountCents)}`}
+                          style={{
+                            width: `${seg.percent}%`,
+                            backgroundColor: seg.color,
+                          }}
+                          className="h-full rounded-[5px] transition-all"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Top-4 Category Legend + "+N more" Breakdown Sheet Trigger */}
+                  {heroAnalytics.topFourLegend.length > 0 && (
+                    <div
+                      data-testid="activity-category-legend"
+                      className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[11px] leading-snug text-white/85"
+                    >
+                      {heroAnalytics.topFourLegend.map((seg) => (
+                        <span
+                          key={seg.key}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <span
+                            style={{ backgroundColor: seg.color }}
+                            className="w-2 h-2 rounded-full shrink-0"
+                          />
+                          <span>{seg.label}</span>
+                          <span className="font-mono text-white/70 tabular-nums">
+                            {fmtINR(seg.amountCents)}
+                          </span>
+                        </span>
+                      ))}
+
+                      {heroAnalytics.remainingCount > 0 && (
+                        <button
+                          type="button"
+                          data-testid="activity-more-categories"
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setBreakdownSheetOpen(true);
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/22 border border-white/25 px-3 text-[11px] font-medium text-white cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          +{heroAnalytics.remainingCount} {t.activity.moreCategories}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                heroPresentation.lowDataNote && (
+                  <p
+                    data-testid="activity-low-data-note"
+                    className="pt-3 border-t border-white/10 text-xs text-white/75 leading-relaxed"
+                  >
+                    {heroPresentation.lowDataNote}
+                  </p>
+                )
+              )}
+            </>
+          )}
         </TealFeatureCard>
       </motion.div>
 

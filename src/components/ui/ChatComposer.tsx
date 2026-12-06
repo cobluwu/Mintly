@@ -101,7 +101,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             aria-hidden="true"
             className="w-9 h-9 rounded-full bg-white/80 dark:bg-white/10 border border-[var(--border-subtle)] flex items-center justify-center shrink-0 overflow-hidden"
           >
-            <Mochi mood={mochiMood} size={28} interactive={false} />
+            <Mochi mood={mochiMood} size={32} interactive={false} />
           </span>
 
           <label className="flex-1 min-w-0">

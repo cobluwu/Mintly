@@ -26,7 +26,7 @@ export const PromoProgressCard: React.FC<PromoProgressCardProps> = ({
   onAction,
   actionLabel = 'Open details',
 }) => {
-  const clamped = Math.max(0.04, Math.min(1, ratio));
+  const clamped = ratio <= 0 ? 0 : Math.max(0.04, Math.min(1, ratio));
 
   return (
     <WhiteCard interactive className="space-y-4">
@@ -61,7 +61,14 @@ export const PromoProgressCard: React.FC<PromoProgressCardProps> = ({
           <span className="font-mono text-[var(--muted)] tabular-nums">{progressRight}</span>
         </div>
 
-        <div className="h-2 w-full rounded-full bg-[var(--surface-track)] overflow-hidden">
+        <div
+          role="progressbar"
+          aria-label={`${title} progress`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(clamped * 100)}
+          className="h-2 w-full rounded-full bg-[var(--surface-track)] overflow-hidden"
+        >
           <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${Math.round(clamped * 100)}%` }}

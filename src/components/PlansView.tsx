@@ -22,6 +22,7 @@ import {
 } from '../shared/motion';
 import { validatePositiveAmountInline } from '../lib/offlineQueue';
 import { CategoryGlyph } from './CategoryArt';
+import { isZeroDataRunwayState } from '../lib/homeDisplay';
 import { Mochi } from './brand/Mochi';
 import { resolveMochiMood } from './brand/mochiLogic';
 import {
@@ -322,12 +323,20 @@ export const PlansView: React.FC<PlansViewProps> = ({
     monthlySavedCents: 0,
   };
 
-  const mochiPoseMood = resolveMochiMood({
-    runway,
-    budgets,
-    vaults: workspace.vaults,
-    nowUtcIso: nowIso,
-  }).mood;
+  const isZeroData = isZeroDataRunwayState({
+    transactions: workspace.transactions,
+    liquidBalanceCents: runway.liquidBalanceCents,
+    spentThisCycleCents: runway.spentThisCycleCents,
+  });
+
+  const mochiPoseMood = isZeroData
+    ? 'chill'
+    : resolveMochiMood({
+        runway,
+        budgets,
+        vaults: workspace.vaults,
+        nowUtcIso: nowIso,
+      }).mood;
 
   const summary = useMemo(() => {
     const totalBudgetSpent = budgets.reduce((s, b) => s + b.spentCents, 0);
@@ -464,22 +473,8 @@ export const PlansView: React.FC<PlansViewProps> = ({
               ariaLabel="Monthly budget summary"
               clean
               noPadding
-              className="relative overflow-hidden"
             >
-              <div
-                aria-hidden="true"
-                style={{
-                  background:
-                    'radial-gradient(circle at 82% 18%, rgba(124, 218, 162, 0.22) 0%, rgba(124, 218, 162, 0) 64%)',
-                }}
-                className="pointer-events-none absolute inset-0 rounded-[28px]"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
-              />
-
-              <div className="relative z-10 px-6 py-6 flex items-center gap-5">
+              <div className="px-6 py-6 flex items-center gap-5">
                 {/* Large Animated Radial Ring */}
                 <div
                   data-testid="plans-hero-ring"
@@ -656,28 +651,14 @@ export const PlansView: React.FC<PlansViewProps> = ({
               ariaLabel="Savings vaults summary"
               clean
               noPadding
-              className="relative overflow-hidden"
             >
-              <div
-                aria-hidden="true"
-                style={{
-                  background:
-                    'radial-gradient(circle at 82% 18%, rgba(124, 218, 162, 0.22) 0%, rgba(124, 218, 162, 0) 64%)',
-                }}
-                className="pointer-events-none absolute inset-0 rounded-[28px]"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
-              />
-
-              <div className="relative z-10 px-6 py-6 space-y-5">
+              <div className="px-6 py-6 space-y-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0">
                     <p className="text-[13px] font-medium text-white/75">
                       {isHi
                         ? `${workspace.vaults.length} vaults mein bachat`
-                        : `Saved across ${workspace.vaults.length} vaults`}
+                        : `Saved across ${workspace.vaults.length} ${workspace.vaults.length === 1 ? 'vault' : 'vaults'}`}
                     </p>
                     <StatBlock
                       label=""
@@ -686,29 +667,55 @@ export const PlansView: React.FC<PlansViewProps> = ({
                       size="lg"
                       className="[&>p:first-child]:hidden"
                     />
-                    <p className="text-xs font-mono text-white/60 tabular-nums">
-                      {totalVaultTargetCaption}
-                    </p>
+                    {summary.totalVaultTarget > 0 && (
+                      <p className="text-xs font-mono text-white/60 tabular-nums">
+                        {totalVaultTargetCaption}
+                      </p>
+                    )}
                   </div>
 
-                  <span className="rounded-full px-2.5 py-0.5 bg-[var(--sage-300)]/18 border border-[var(--sage-300)]/32 text-[#DDEFE3] text-[11px] font-mono font-medium shrink-0 tabular-nums">
-                    {summary.vaultPercent}% {t.plans.fundedSuffix}
-                  </span>
+                  {workspace.vaults.length > 0 && summary.totalVaultTarget > 0 && (
+                    <span className="rounded-full px-2.5 py-0.5 bg-[var(--sage-300)]/18 border border-[var(--sage-300)]/32 text-[#DDEFE3] text-[11px] font-mono font-medium shrink-0 tabular-nums">
+                      {summary.vaultPercent}% {t.plans.fundedSuffix}
+                    </span>
+                  )}
                 </div>
 
-                <div className="space-y-2.5">
-                  <div className="h-2 rounded-full bg-white/12 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${Math.max(4, summary.vaultPercent)}%` }}
-                      transition={SPRING_GENTLE}
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--sage-300)] to-white"
-                    />
+                {workspace.vaults.length > 0 && summary.totalVaultTarget > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-white/75">
+                      <span className="font-medium">
+                        {isHi ? 'Kul goal progress' : 'Overall goal progress'}
+                      </span>
+                      <span className="font-mono tabular-nums text-white/80">
+                        +{fmtINR(summary.totalWeeklyAuto)}/wk {t.plans.autoPaceSuffix}
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label={isHi ? 'Kul goal progress' : 'Overall goal progress'}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={summary.vaultPercent}
+                      className="h-2 rounded-full bg-white/12 overflow-hidden"
+                    >
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{
+                          width: `${summary.vaultPercent > 0 ? Math.max(4, summary.vaultPercent) : 0}%`,
+                        }}
+                        transition={SPRING_GENTLE}
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--sage-300)] to-white"
+                      />
+                    </div>
                   </div>
-                  <p className="text-xs font-mono text-white/70 tabular-nums text-right">
-                    +{fmtINR(summary.totalWeeklyAuto)}/wk {t.plans.autoPaceSuffix}
+                ) : (
+                  <p className="pt-3 border-t border-white/10 text-xs text-white/75 leading-relaxed">
+                    {isHi
+                      ? 'Goal progress track karne ke liye apna pehla savings vault banao.'
+                      : 'Create a savings vault to track your goal progress and weekly auto-pace.'}
                   </p>
-                </div>
+                )}
               </div>
             </TealFeatureCard>
           </motion.div>
@@ -854,26 +861,41 @@ export const PlansView: React.FC<PlansViewProps> = ({
                             </span>
                           </div>
 
-                          {/* 4-segment milestone bar (25 / 50 / 75 / 100) */}
-                          <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
-                            {[25, 50, 75, 100].map((step) => {
-                              const prevStep = step - 25;
-                              const fillRatio = Math.max(
-                                0,
-                                Math.min(1, (metrics.percent - prevStep) / 25)
-                              );
-                              return (
-                                <div
-                                  key={step}
-                                  className="h-2 rounded-full bg-[var(--surface-track)] overflow-hidden"
-                                >
+                          {/* Labeled 4-segment milestone bar (25 / 50 / 75 / 100) */}
+                          <div
+                            role="progressbar"
+                            aria-label={`${vault.title} goal progress`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={metrics.percent}
+                            className="space-y-1"
+                          >
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {[25, 50, 75, 100].map((step) => {
+                                const prevStep = step - 25;
+                                const fillRatio = Math.max(
+                                  0,
+                                  Math.min(1, (metrics.percent - prevStep) / 25)
+                                );
+                                return (
                                   <div
-                                    style={{ width: `${Math.round(fillRatio * 100)}%` }}
-                                    className="h-full bg-gradient-to-r from-[var(--teal-900)] to-[var(--sage-300)] transition-all duration-500"
-                                  />
-                                </div>
-                              );
-                            })}
+                                    key={step}
+                                    className="h-2 rounded-full bg-[var(--surface-track)] overflow-hidden"
+                                  >
+                                    <div
+                                      style={{ width: `${Math.round(fillRatio * 100)}%` }}
+                                      className="h-full bg-gradient-to-r from-[var(--teal-900)] to-[var(--sage-300)] transition-all duration-500"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono tabular-nums text-[var(--muted)] text-right">
+                              <span>25%</span>
+                              <span>50%</span>
+                              <span>75%</span>
+                              <span>100%</span>
+                            </div>
                           </div>
                         </div>
 

@@ -23,6 +23,7 @@ import {
   roundRupeePaise,
 } from '../shared/finance';
 import { STAGGER_CONTAINER, STAGGER_ITEM, triggerHaptic } from '../shared/motion';
+import { isZeroDataRunwayState } from '../lib/homeDisplay';
 import { Mochi } from './brand/Mochi';
 import { resolveCoachReplyMood, type MochiMood } from './brand/mochiLogic';
 import {
@@ -151,27 +152,15 @@ export const CoachView: React.FC<CoachViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastFailedQuestion, setLastFailedQuestion] = useState<string | null>(null);
   const [reactiveMood, setReactiveMood] = useState<MochiMood | null>(null);
-  const [glanceTarget, setGlanceTarget] = useState<{ x: number; y: number } | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
-  const glanceTimerRef = useRef<number | null>(null);
   const moodTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      if (glanceTimerRef.current !== null) window.clearTimeout(glanceTimerRef.current);
       if (moodTimerRef.current !== null) window.clearTimeout(moodTimerRef.current);
     };
-  }, []);
-
-  const triggerGlanceDown = useCallback((durationMs = 850) => {
-    if (glanceTimerRef.current !== null) window.clearTimeout(glanceTimerRef.current);
-    setGlanceTarget({ x: 0, y: 3.4 });
-    glanceTimerRef.current = window.setTimeout(() => {
-      setGlanceTarget(null);
-      glanceTimerRef.current = null;
-    }, durationMs);
   }, []);
 
   const triggerBriefMoodShift = useCallback((nextMood: MochiMood, durationMs = 3200) => {
@@ -186,8 +175,19 @@ export const CoachView: React.FC<CoachViewProps> = ({
   const roundedDailySafeCents = roundRupeePaise(runway.dailySafeSpendCents);
   const roundedDailySafeLabel = fmtINR(roundedDailySafeCents);
 
-  const baseHeroMood: MochiMood =
-    runway.pace === 'over' ? 'worried' : runway.pace === 'ahead' ? 'chill' : 'happy';
+  const isZeroData = isZeroDataRunwayState({
+    transactions: workspace.transactions,
+    liquidBalanceCents: runway.liquidBalanceCents,
+    spentThisCycleCents: runway.spentThisCycleCents,
+  });
+
+  const baseHeroMood: MochiMood = isZeroData
+    ? 'chill'
+    : runway.pace === 'over'
+      ? 'worried'
+      : runway.pace === 'ahead'
+        ? 'chill'
+        : 'happy';
   const heroMood: MochiMood = loading ? 'thinking' : (reactiveMood ?? baseHeroMood);
 
   const sendQuestion = async (questionText: string, options?: { isRetry?: boolean }) => {
@@ -253,8 +253,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
       };
       setMessages((prev) => [...prev, botMsg]);
 
-      // Personality in motion: quick downward glance at the arriving reply + brief mood shift
-      triggerGlanceDown(950);
+      // Personality in motion: brief mood shift for substantive reply
       const replyMood = resolveCoachReplyMood(botMsg);
       if (replyMood) {
         triggerBriefMoodShift(replyMood, 3200);
@@ -321,14 +320,6 @@ export const CoachView: React.FC<CoachViewProps> = ({
                 size={96}
                 surface="dark"
                 interactive={false}
-                glanceOverride={glanceTarget}
-              />
-              {/* Tiny pulsing live-ledger dot perched subtly beside Mochi */}
-              <span
-                aria-label="Live ledger connected"
-                title="Live ledger"
-                data-testid="coach-live-dot"
-                className="absolute right-1 bottom-2 w-2.5 h-2.5 rounded-full bg-[var(--sage-300)] ring-2 ring-[#0B3B3A] animate-pulse"
               />
             </div>
 
@@ -420,7 +411,6 @@ export const CoachView: React.FC<CoachViewProps> = ({
                       onClick={() => {
                         triggerHaptic(6);
                         setInput(suggestion);
-                        triggerGlanceDown(700);
                         setTimeout(() => composerInputRef.current?.focus(), 20);
                       }}
                       className="w-full min-h-[52px] py-3.5 px-1 flex items-center justify-between gap-4 text-left hover:bg-white/35 dark:hover:bg-white/[0.04] transition-colors cursor-pointer group"
@@ -477,7 +467,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
                           >
                             {!isUser && (
                               <div className="flex items-center gap-2">
-                                <Mochi mood={replyMood} size={28} interactive={false} />
+                                <Mochi mood={replyMood} size={30} interactive={false} />
                                 <span className="text-xs font-medium text-[var(--muted)]">
                                   Mochi
                                 </span>
@@ -566,7 +556,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
                       <div className="flex flex-col items-start" data-testid="coach-thinking-state">
                         <div className="w-[88%] rounded-[22px] rounded-tl-[8px] bg-[var(--surface-l2)] border border-[var(--ink)]/[0.08] p-4 space-y-3">
                           <div className="flex items-center gap-2.5">
-                            <Mochi mood="thinking" size={28} interactive={false} />
+                            <Mochi mood="thinking" size={30} interactive={false} />
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="text-xs font-medium text-[var(--ink)]">
                                 {t.coach.thinkingCopy}
@@ -639,7 +629,6 @@ export const CoachView: React.FC<CoachViewProps> = ({
               value={input}
               onChange={setInput}
               onSubmit={() => sendQuestion(input)}
-              onInputFocus={() => triggerGlanceDown(650)}
               inputRef={composerInputRef}
               showCreditsBar={false}
               showAuxActions={false}
