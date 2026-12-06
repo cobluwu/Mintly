@@ -118,7 +118,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="text-xs text-[#6B7F7C]"
+              className="text-xs text-[var(--muted)]"
             >
               Tap any bar to inspect the day’s spend
             </motion.p>
@@ -137,7 +137,7 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
               dataKey="label"
               axisLine={false}
               tickLine={false}
-              tick={{ fill: '#6B7F7C', fontSize: 11, fontFamily: 'Instrument Sans' }}
+              tick={{ fill: 'var(--muted)', fontSize: 11, fontFamily: 'Instrument Sans' }}
             />
             <Bar
               dataKey="spentCents"
@@ -182,8 +182,8 @@ export const SpendingPulseChart: React.FC<SpendingPulseChartProps> = ({
               aria-label={`${day.label} ${fmtINR(day.spentCents)}`}
               className={`min-h-[30px] rounded-full text-[11px] tabular-nums transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#0B3B3A] text-white font-medium'
-                  : 'text-[#6B7F7C] hover:text-[#0E2B2B] hover:bg-[#DDEFE3]/50'
+                  ? 'bg-[var(--teal-900)] text-white font-medium'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--sage-100)]/50'
               }`}
             >
               {fmtINR(day.spentCents, { compact: true })}

@@ -10,6 +10,7 @@ import {
 } from '../shared/finance';
 import { generateCoachReply } from './coach';
 import { parseRawImportToTransactions } from './importer';
+import { reconcileImportedTransactionsWithPendingCredits } from '../lib/myQr';
 
 export function createApiV1Router() {
   const router = Router();
@@ -96,9 +97,14 @@ export function createApiV1Router() {
             error: 'Could not detect any valid ₹ amounts in the pasted SMS or CSV text.',
           });
         }
-        const result = mergeIdempotentTransactions(existing, parsed.transactions);
+        const result = reconcileImportedTransactionsWithPendingCredits(
+          existing,
+          parsed.transactions
+        );
         return res.json({
           ...result,
+          incoming: parsed.transactions,
+          verifiedPendingCount: result.verifiedPendingIds.length,
           parserUsed: parsed.parserUsed,
           preview: parsed.transactions.map((tx) => ({
             merchant: tx.merchant,
@@ -142,7 +148,8 @@ export function createApiV1Router() {
         if (!merchant) {
           return res.status(400).json({ error: `Row ${i + 1} is missing merchant name` });
         }
-        const occurredAtUtc = row.occurredAtUtc || new Date().toISOString();
+        const occurredAtUtc =
+          row.occurredAtUtc || new Date(Date.now() - i * 47 * 60_000).toISOString();
         const idempotencyKey =
           row.idempotencyKey ||
           `imp_${merchant.toLowerCase().replace(/[^a-z0-9]/g, '')}_${cents}_${occurredAtUtc.slice(0, 10)}`;

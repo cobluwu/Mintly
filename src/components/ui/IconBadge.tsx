@@ -26,17 +26,17 @@ const TONE_MAP: Record<
   IconBadgeTone,
   { bg: string; fg: string; accent: string; border?: string }
 > = {
-  sage: { bg: 'var(--sage-100)', fg: 'var(--teal-900)', accent: 'var(--teal-800)' },
-  cream: { bg: 'var(--cream)', fg: 'var(--ink)', accent: 'var(--teal-900)' },
+  sage: { bg: 'var(--sage-100)', fg: 'var(--sage-ink)', accent: 'var(--sage-ink)' },
+  cream: { bg: 'var(--cream)', fg: 'var(--ink)', accent: 'var(--sage-ink)' },
   teal: { bg: 'var(--teal-900)', fg: '#FFFFFF', accent: 'var(--sage-300)' },
   coral: { bg: 'var(--coral-tint)', fg: 'var(--coral-ink)', accent: 'var(--coral)' },
   amber: { bg: 'var(--amber-tint)', fg: 'var(--amber-ink)', accent: 'var(--amber)' },
-  neutral: { bg: 'var(--surface-subtle)', fg: 'var(--ink)', accent: 'var(--teal-900)' },
+  neutral: { bg: 'var(--surface-subtle)', fg: 'var(--ink)', accent: 'var(--sage-ink)' },
   glass: {
-    bg: 'rgba(255,255,255,0.68)',
+    bg: 'var(--glass-badge-bg)',
     fg: 'var(--ink)',
-    accent: 'var(--teal-900)',
-    border: '1px solid rgba(255,255,255,0.75)',
+    accent: 'var(--sage-ink)',
+    border: '1px solid var(--glass-badge-border)',
   },
 };
 

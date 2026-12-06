@@ -52,6 +52,7 @@ export interface UserProfile {
   nextAllowanceIso: string; // YYYY-MM-DD
   cycleDays: number;
   onboardingCompleted?: boolean;
+  mode?: 'demo' | 'fresh';
 }
 
 export interface FinancialAccount {
@@ -131,6 +132,9 @@ export interface RecurringRule {
   amountCents: number; // Integer paise
   currency: CurrencyCode;
   cadence: 'weekly' | 'monthly';
+  dayOfMonth?: number; // 1..28 monthly billing day
+  autopayEnabled?: boolean;
+  lastPostedCycle?: string; // YYYY-MM cycle already auto-posted
   nextDueIso: string; // YYYY-MM-DD
   active: boolean;
 }
@@ -163,6 +167,7 @@ export interface ExpenseCircle {
   id: string;
   ownerId: string;
   name: string;
+  icon?: string;
   themeColor: string;
   currency: CurrencyCode;
   members: CircleMember[];
@@ -182,11 +187,13 @@ export interface RoundUpConfig {
   monthlySavedCents: number; // Integer paise
 }
 
+export type MochiOrbThemeId = 'mint' | 'aqua' | 'sunset' | 'lilac';
+
 export interface RewardsState {
   coins: number;
   streakDays: number;
   unlockedItemIds: string[];
-  equippedAccessoryId: string | null;
+  equippedThemeId?: MochiOrbThemeId;
 }
 
 export type RunwayPace = 'ahead' | 'on_track' | 'caution' | 'over';
@@ -261,14 +268,29 @@ export interface MintlyWorkspaceState {
   rewards?: RewardsState;
 }
 
+export interface CoachVerdict {
+  status: 'green' | 'amber' | 'red';
+  title: string;
+  math: string;
+}
+
+export interface CoachMiniBar {
+  label: string;
+  amountCents: number;
+  tone?: 'teal' | 'sage' | 'amber' | 'coral';
+}
+
 export interface CoachMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  verdict?: CoachVerdict;
+  miniBars?: CoachMiniBar[];
   confirmedFacts?: string[];
   forecastNote?: string;
   suggestedAction?: {
     label: string;
+    kind?: 'vault' | 'plans';
     vaultId?: string;
     amountCents?: number;
   };

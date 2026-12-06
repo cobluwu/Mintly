@@ -130,7 +130,7 @@ export const ActivityFilterSheet: React.FC<ActivityFilterSheetProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 36, scale: 0.98 }}
             transition={SPRING_GENTLE}
-            className="w-full max-w-md max-h-[86vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[var(--surface-sheet)] border border-white p-5 sm:p-6 shadow-[0_-18px_48px_-14px_rgba(14,43,43,0.24)] space-y-5 text-[var(--ink)]"
+            className="w-full max-w-md max-h-[86vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[var(--surface-sheet)] border border-[var(--white-border)] p-5 sm:p-6 shadow-[0_-18px_48px_-14px_rgba(14,43,43,0.24)] space-y-5 text-[var(--ink)]"
           >
             {/* Drag Handle + Header */}
             <div className="space-y-2">
@@ -153,7 +153,7 @@ export const ActivityFilterSheet: React.FC<ActivityFilterSheetProps> = ({
                     onClose();
                   }}
                   aria-label="Close filter sheet"
-                  className="w-10 h-10 rounded-full bg-white border border-[var(--ink)]/10 text-[var(--ink)] flex items-center justify-center cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-[var(--ink)] flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </motion.button>

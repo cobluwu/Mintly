@@ -163,7 +163,7 @@ export const TealChallengeCard: React.FC<TealChallengeCardProps> = ({
               <span
                 className={`w-7 h-7 rounded-full flex items-center justify-center ${
                   d.completed
-                    ? 'bg-[var(--sage-300)] text-[var(--ink)]'
+                    ? 'bg-[var(--sage-300)] text-[#0E2B2B]'
                     : 'bg-[#E8ECE9] dark:bg-white/10 text-transparent'
                 }`}
               >

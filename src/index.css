@@ -22,16 +22,20 @@
   --surface-sheet: #F8FAF8;
   --hairline-soft: rgba(14, 43, 43, 0.06);
   --cream: #F3EFDC;
-  --white-glass: rgba(255, 255, 255, 0.55);
-  --white-glass-strong: rgba(255, 255, 255, 0.78);
-  --white-border: rgba(255, 255, 255, 0.5);
-  --muted: #6B7F7C;
+  --white-glass: rgba(255, 255, 255, 0.6);
+  --white-glass-strong: rgba(255, 255, 255, 0.8);
+  --white-border: rgba(255, 255, 255, 0.72);
+  --muted: #5F7370;
   --amber: #E8B64C;
   --amber-ink: #7A5912;
   --amber-tint: #F3EFDC;
   --coral: #E26D5C;
   --coral-ink: #9B2F21;
   --coral-tint: #F8E3DF;
+  --sage-ink: #0B3B3A;
+  --positive-ink: #15694B;
+  --glass-badge-bg: rgba(255, 255, 255, 0.72);
+  --glass-badge-border: rgba(255, 255, 255, 0.8);
 
   /* Compatibility mappings for existing SVG brand tokens */
   --mintly-lime: #A9D6B8;
@@ -47,23 +51,68 @@
   --radius-hero: 28px;
   --radius-shell: 30px;
   --radius-pill: 9999px;
-  --blur-glass: 24px;
+  --blur-glass: 26px;
 
   /* 4-Level Elevation Shadows */
   --shadow-glass:
-    0 20px 48px -22px rgba(14, 43, 43, 0.14),
-    0 4px 14px -4px rgba(14, 43, 43, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    0 22px 48px -20px rgba(14, 43, 43, 0.16),
+    0 4px 16px -4px rgba(14, 43, 43, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86);
   --shadow-card:
-    0 16px 38px -20px rgba(14, 43, 43, 0.12),
-    0 2px 8px -2px rgba(14, 43, 43, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    0 18px 40px -18px rgba(14, 43, 43, 0.14),
+    0 4px 12px -4px rgba(14, 43, 43, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
   --shadow-teal:
     0 24px 48px -18px rgba(11, 59, 58, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --shadow-nav:
-    0 18px 42px -12px rgba(14, 43, 43, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+    0 18px 42px -12px rgba(14, 43, 43, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+html.dark {
+  color-scheme: dark;
+  --ink: #E8F2ED;
+  --teal-900: #165B56;
+  --teal-800: #1E726B;
+  --sage-300: #93CA9F;
+  --sage-100: rgba(147, 202, 159, 0.16);
+  --sage-track: rgba(232, 242, 237, 0.1);
+  --surface-l2: #122120;
+  --surface-subtle: #0C1716;
+  --surface-tint: #0E1B1A;
+  --surface-track: rgba(232, 242, 237, 0.12);
+  --surface-sheet: #0F1D1C;
+  --hairline-soft: rgba(232, 242, 237, 0.08);
+  --cream: rgba(243, 239, 220, 0.12);
+  --white-glass: rgba(16, 33, 32, 0.7);
+  --white-glass-strong: rgba(18, 37, 35, 0.88);
+  --white-border: rgba(232, 242, 237, 0.12);
+  --muted: #93ABA5;
+  --amber: #E8B64C;
+  --amber-ink: #F5DC9F;
+  --amber-tint: rgba(232, 182, 76, 0.16);
+  --coral: #E26D5C;
+  --coral-ink: #F7B1A7;
+  --coral-tint: rgba(226, 109, 92, 0.18);
+  --sage-ink: #A9D6B8;
+  --positive-ink: #7BE0A8;
+  --glass-badge-bg: rgba(18, 37, 35, 0.82);
+  --glass-badge-border: rgba(232, 242, 237, 0.14);
+  --shadow-glass:
+    0 20px 48px -22px rgba(0, 0, 0, 0.6),
+    0 4px 14px -4px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(232, 242, 237, 0.08);
+  --shadow-card:
+    0 16px 38px -20px rgba(0, 0, 0, 0.56),
+    0 2px 8px -2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(232, 242, 237, 0.06);
+  --shadow-teal:
+    0 24px 48px -18px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(169, 214, 184, 0.18);
+  --shadow-nav:
+    0 18px 42px -12px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(232, 242, 237, 0.12);
 }
 
 @layer base {
@@ -96,20 +145,34 @@
 
 .mintly-atmosphere-bg {
   background:
-    radial-gradient(120% 72% at 15% 6%, #FFFFFF 0%, rgba(255, 255, 255, 0.75) 38%, transparent 72%),
-    radial-gradient(95% 70% at 88% 12%, #F6F8F5 0%, transparent 65%),
-    radial-gradient(110% 80% at 30% 48%, rgba(169, 214, 184, 0.48) 0%, rgba(221, 239, 227, 0.35) 48%, transparent 82%),
-    radial-gradient(120% 85% at 72% 88%, rgba(243, 239, 220, 0.92) 0%, rgba(218, 224, 192, 0.55) 55%, transparent 90%),
-    linear-gradient(180deg, #F9FBFA 0%, #E2EFE6 52%, #ECE8D0 100%);
+    radial-gradient(115% 68% at 14% 6%, rgba(235, 245, 238, 0.96) 0%, rgba(235, 245, 238, 0.55) 45%, transparent 76%),
+    radial-gradient(95% 65% at 88% 12%, rgba(223, 239, 229, 0.9) 0%, transparent 68%),
+    radial-gradient(115% 82% at 28% 48%, rgba(169, 214, 184, 0.62) 0%, rgba(203, 227, 211, 0.45) 52%, transparent 85%),
+    radial-gradient(120% 85% at 74% 88%, rgba(240, 231, 198, 0.95) 0%, rgba(221, 226, 194, 0.62) 55%, transparent 90%),
+    linear-gradient(180deg, #E9F3EC 0%, #CBE3D3 50%, #EDE3C2 100%);
+}
+
+html.dark .mintly-atmosphere-bg {
+  background:
+    radial-gradient(115% 72% at 18% 8%, rgba(22, 91, 86, 0.34) 0%, transparent 64%),
+    radial-gradient(90% 65% at 86% 14%, rgba(147, 202, 159, 0.14) 0%, transparent 62%),
+    radial-gradient(105% 78% at 28% 52%, rgba(11, 59, 58, 0.38) 0%, transparent 78%),
+    radial-gradient(110% 82% at 74% 88%, rgba(24, 48, 44, 0.58) 0%, transparent 88%),
+    linear-gradient(180deg, #071211 0%, #0B1B1A 52%, #0F201D 100%);
 }
 
 .mintly-atmosphere-drift {
-  animation: mintly-mesh-drift 26s ease-in-out infinite;
+  animation: mintly-mesh-drift 32s ease-in-out infinite;
 }
 
 .mintly-grain-overlay {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
   mix-blend-mode: multiply;
+}
+
+html.dark .mintly-grain-overlay {
+  opacity: 0.25;
+  mix-blend-mode: soft-light;
 }
 
 /* L1: Frosted Glass Surface */
@@ -122,12 +185,18 @@
   box-shadow: var(--shadow-glass);
 }
 
-/* L2: Solid White Card (24px radius, subtle top highlight, layered soft shadow) */
+/* L2: Solid White Card (24px radius, subtle 1px top inner highlight, layered soft shadow) */
 .mintly-elevation-l2,
 .mintly-white-card {
-  background: #FFFFFF;
+  background: var(--surface-l2);
   border-radius: var(--radius-card);
+  border: 1px solid rgba(255, 255, 255, 0.85);
   box-shadow: var(--shadow-card);
+}
+
+html.dark .mintly-elevation-l2,
+html.dark .mintly-white-card {
+  border: 1px solid var(--hairline-soft);
 }
 
 /* L3: Deep Teal Feature Card (28px radius, inner highlight, soft shadow) */
@@ -136,6 +205,12 @@
   background: linear-gradient(155deg, #0E4442 0%, #0B3B3A 48%, #072928 100%);
   border-radius: var(--radius-hero);
   box-shadow: var(--shadow-teal);
+}
+
+html.dark .mintly-elevation-l3,
+html.dark .mintly-teal-card {
+  background: linear-gradient(155deg, #13524F 0%, #0D3D3B 50%, #082928 100%);
+  border: 1px solid rgba(169, 214, 184, 0.16);
 }
 
 .mintly-card-dot-grid {
@@ -158,6 +233,10 @@
   background-color: rgba(14, 43, 43, 0.06);
 }
 
+html.dark .mintly-skeleton-shimmer {
+  background-color: rgba(232, 242, 237, 0.08);
+}
+
 .mintly-skeleton-shimmer::after {
   content: "";
   position: absolute;
@@ -170,6 +249,15 @@
     transparent 100%
   );
   animation: mintly-shimmer 1.6s ease-in-out infinite;
+}
+
+html.dark .mintly-skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(232, 242, 237, 0.12) 50%,
+    transparent 100%
+  );
 }
 
 .mintly-no-scrollbar {

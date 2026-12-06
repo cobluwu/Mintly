@@ -12,6 +12,7 @@ import {
   Lock,
   Minus,
   Plus,
+  QrCode,
   RotateCw,
   SlidersHorizontal,
   Snowflake,
@@ -38,6 +39,7 @@ interface CardCarouselProps {
   onChangeDailyLimit: (accountId: string, nextLimitCents: number) => void;
   onPrimaryAction?: () => void;
   primaryActionLabel?: string;
+  onOpenMyQr?: () => void;
 }
 
 interface AccountTheme {
@@ -440,6 +442,7 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
   onChangeDailyLimit,
   onPrimaryAction,
   primaryActionLabel = 'Add Expense',
+  onOpenMyQr,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -476,21 +479,23 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
     ? `x${activeAccount.lastFour}`
     : activeAccount?.upiId
       ? activeAccount.upiId
-      : 'Wallet';
+      : null;
 
   return (
     <section aria-label="Your Accounts" className="relative">
       <div className="mintly-glass-shell rounded-[30px] p-2.5 space-y-2.5">
-        {/* Top Notch Strip: Holder Name / Total Across Accounts left, handle/digits right */}
+        {/* Top Notch Strip: Holder Name / Total Across Accounts left, optional account digits/UPI right */}
         <div className="relative flex items-center justify-between px-3.5 pt-1 pb-0.5 text-xs gap-2">
-          <span className="font-medium text-[#0E2B2B] truncate">
+          <span className="font-medium text-[var(--ink)] truncate">
             {totalBalancePaise !== undefined
               ? `${totalLabel}: ${fmtINR(totalBalancePaise)}`
               : holderName}
           </span>
-          <span className="font-mono text-[#6B7F7C] tabular-nums shrink-0 truncate max-w-[140px]">
-            {rightHeaderLabel}
-          </span>
+          {rightHeaderLabel && (
+            <span className="font-mono text-[var(--muted)] tabular-nums shrink-0 truncate max-w-[140px]">
+              {rightHeaderLabel}
+            </span>
+          )}
         </div>
 
         {/* Swipeable Snap Account Carousel */}
@@ -523,15 +528,15 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
         </div>
 
         {/* Bottom Glass Shell Action Row */}
-        <div className="grid grid-cols-2 gap-2 pt-0.5">
+        <div className="flex items-center gap-2 pt-0.5">
           <motion.button
             type="button"
             whileTap={{ scale: 0.97 }}
             transition={SPRING_BOUNCY}
             onClick={() => activeAccount && toggleFlip(activeAccount.id)}
-            className="min-h-[44px] px-4 rounded-full text-[13px] font-medium text-[#0E2B2B]/80 hover:text-[#0E2B2B] hover:bg-white/40 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            className="flex-1 min-h-[44px] px-3.5 rounded-full text-[13px] font-medium text-[var(--ink)]/80 hover:text-[var(--ink)] hover:bg-white/40 dark:hover:bg-white/10 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <SlidersHorizontal className="w-4 h-4 opacity-75" />
+            <SlidersHorizontal className="w-4 h-4 opacity-75 shrink-0" />
             <span>{flippedMap[activeAccount?.id || ''] ? 'Show Card' : 'Manage Card'}</span>
           </motion.button>
 
@@ -543,11 +548,29 @@ export const CardCarousel: React.FC<CardCarouselProps> = ({
               triggerHaptic(10);
               onPrimaryAction?.();
             }}
-            className="min-h-[44px] px-4 rounded-full bg-white hover:bg-white/95 text-[#0E2B2B] text-[13px] font-medium shadow-[0_8px_20px_-8px_rgba(14,43,43,0.18)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            className="flex-1 min-h-[44px] px-3.5 rounded-full bg-[var(--surface-l2)] hover:opacity-95 text-[var(--ink)] text-[13px] font-medium shadow-[0_8px_20px_-8px_rgba(14,43,43,0.18)] border border-[var(--hairline-soft)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <Plus className="w-4 h-4 stroke-[2.25]" />
+            <Plus className="w-4 h-4 stroke-[2.25] shrink-0" />
             <span>{primaryActionLabel}</span>
           </motion.button>
+
+          {onOpenMyQr && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={SPRING_BOUNCY}
+              onClick={() => {
+                triggerHaptic(8);
+                onOpenMyQr();
+              }}
+              aria-label="My QR"
+              title="My QR"
+              data-testid="home-my-qr-button"
+              className="min-h-[44px] min-w-[44px] w-11 h-11 shrink-0 rounded-full bg-[var(--surface-l2)] hover:bg-[var(--sage-100)]/70 dark:hover:bg-[#172B29] text-[var(--teal-900)] dark:text-[var(--sage-300)] shadow-[0_8px_20px_-8px_rgba(14,43,43,0.18)] border border-[var(--hairline-soft)] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <QrCode className="w-[18px] h-[18px]" />
+            </motion.button>
+          )}
         </div>
       </div>
     </section>

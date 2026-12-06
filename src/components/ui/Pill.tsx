@@ -26,22 +26,23 @@ interface PillProps {
   className?: string;
   'aria-label'?: string;
   ariaLabel?: string;
+  'data-testid'?: string;
   title?: string;
   type?: 'button' | 'submit';
 }
 
 const PILL_VARIANTS: Record<PillVariant, string> = {
-  sage: 'bg-[var(--sage-300)] hover:bg-[#99CCA9] text-[var(--ink)]',
-  'sage-soft': 'bg-[var(--sage-100)] hover:bg-[#CEE6D6] text-[var(--teal-900)]',
-  sageTint: 'bg-[var(--sage-100)] hover:bg-[#CEE6D6] text-[var(--teal-900)]',
+  sage: 'bg-[var(--sage-300)] hover:bg-[#99CCA9] text-[#0E2B2B]',
+  'sage-soft': 'bg-[var(--sage-100)] hover:bg-[#CEE6D6] dark:hover:bg-[#93CA9F]/25 text-[var(--sage-ink)]',
+  sageTint: 'bg-[var(--sage-100)] hover:bg-[#CEE6D6] dark:hover:bg-[#93CA9F]/25 text-[var(--sage-ink)]',
   ink: 'bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white shadow-[0_8px_20px_-8px_rgba(11,59,58,0.4)]',
   ghost:
     'bg-transparent border border-[var(--ink)]/14 hover:bg-[var(--sage-100)]/50 text-[var(--ink)]',
   glass:
-    'bg-white/65 hover:bg-white/90 backdrop-blur-xl border border-white/75 text-[var(--ink)] shadow-[0_8px_20px_-10px_rgba(14,43,43,0.14)]',
-  danger: 'bg-[var(--coral-tint)] hover:bg-[#F3D5CF] text-[var(--coral-ink)]',
+    'bg-white/65 hover:bg-white/90 dark:bg-[#122120]/75 dark:hover:bg-[#172B29]/90 backdrop-blur-xl border border-white/75 dark:border-white/14 text-[var(--ink)] shadow-[0_8px_20px_-10px_rgba(14,43,43,0.14)]',
+  danger: 'bg-[var(--coral-tint)] hover:bg-[#F3D5CF] dark:hover:bg-[#E26D5C]/28 text-[var(--coral-ink)]',
   white:
-    'bg-white hover:bg-[#F4F7F4] text-[var(--ink)] border border-[var(--ink)]/10 shadow-[0_6px_16px_-8px_rgba(14,43,43,0.12)]',
+    'bg-[var(--surface-l2)] hover:bg-[var(--surface-subtle)] text-[var(--ink)] border border-[var(--ink)]/10 shadow-[0_6px_16px_-8px_rgba(14,43,43,0.12)]',
 };
 
 const PILL_SIZES: Record<PillSize, string> = {
@@ -60,6 +61,7 @@ export const Pill: React.FC<PillProps> = ({
   className = '',
   ariaLabel,
   'aria-label': ariaLabelAttr,
+  'data-testid': dataTestId,
   title,
   type = 'button',
 }) => {
@@ -76,6 +78,7 @@ export const Pill: React.FC<PillProps> = ({
         transition={SPRING_BOUNCY}
         disabled={disabled}
         aria-label={resolvedAriaLabel}
+        data-testid={dataTestId}
         title={title}
         onClick={() => {
           if (disabled) return;
@@ -91,7 +94,7 @@ export const Pill: React.FC<PillProps> = ({
   }
 
   return (
-    <span aria-label={resolvedAriaLabel} title={title} className={baseClass}>
+    <span aria-label={resolvedAriaLabel} data-testid={dataTestId} title={title} className={baseClass}>
       {icon && <span className="inline-flex items-center shrink-0">{icon}</span>}
       <span className="inline-flex items-center gap-1">{children}</span>
     </span>
@@ -110,13 +113,13 @@ interface ChipProps {
 }
 
 const CHIP_VARIANTS: Record<ChipVariant, string> = {
-  sage: 'bg-[var(--sage-100)] text-[var(--teal-900)] border border-[var(--sage-300)]/45',
+  sage: 'bg-[var(--sage-100)] text-[var(--sage-ink)] border border-[var(--sage-300)]/45',
   coral: 'bg-[var(--coral-tint)] text-[var(--coral-ink)] border border-[var(--coral)]/25',
   amber: 'bg-[var(--amber-tint)] text-[var(--amber-ink)] border border-[var(--amber)]/35',
   teal: 'bg-[var(--teal-900)] text-white border border-transparent',
-  neutral: 'bg-white/85 text-[var(--ink)] border border-[var(--ink)]/10',
+  neutral: 'bg-white/85 dark:bg-[#122120]/85 text-[var(--ink)] border border-[var(--ink)]/10',
   glass:
-    'bg-white/60 backdrop-blur-md text-[var(--ink)] border border-white/75 shadow-[0_4px_12px_-6px_rgba(14,43,43,0.12)]',
+    'bg-white/60 dark:bg-[#122120]/75 backdrop-blur-md text-[var(--ink)] border border-white/75 dark:border-white/14 shadow-[0_4px_12px_-6px_rgba(14,43,43,0.12)]',
 };
 
 export const Chip: React.FC<ChipProps> = ({
@@ -143,10 +146,10 @@ export const Chip: React.FC<ChipProps> = ({
           triggerHaptic(6);
           onClick();
         }}
-        className={`min-h-[38px] px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] ${
+        className={`min-h-[44px] px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] ${
           active
             ? 'bg-[var(--teal-900)] text-white shadow-sm'
-            : 'bg-white/80 hover:bg-white border border-[var(--ink)]/10 text-[var(--ink)]'
+            : 'bg-white/80 hover:bg-white dark:bg-[#122120]/80 dark:hover:bg-[#192E2C] border border-[var(--ink)]/10 text-[var(--ink)]'
         } ${className}`}
       >
         {icon}

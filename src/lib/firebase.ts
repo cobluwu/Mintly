@@ -8,7 +8,6 @@ import {
   getDocs,
   getFirestore,
   serverTimestamp,
-  setDoc,
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -95,7 +94,6 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
           : item
       );
     } else if (v && typeof v === 'object' && !(v instanceof Date)) {
-      // Preserve Firestore FieldValue sentinels (e.g. serverTimestamp())
       if ('_methodName' in (v as Record<string, unknown>)) {
         out[k] = v;
       } else {
@@ -106,6 +104,74 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
     }
   }
   return out;
+}
+
+/**
+ * Pure privacy-boundary serializer for Firestore cloud sync.
+ * Only serializes user preferences and planning configuration (profile, budgets, vaults,
+ * recurring bill rules). Never includes transactions, accounts, UPI VPAs/refs, QR payloads,
+ * or SMS-imported text — all payment/UPI/SMS data stays strictly local in the browser.
+ */
+export function buildFirestorePreferencesPayload(uid: string, state: MintlyWorkspaceState) {
+  const safeLang =
+    state.profile.language === 'hinglish' || state.profile.language === 'en'
+      ? state.profile.language
+      : 'en';
+
+  const profile = stripUndefined({
+    uid,
+    displayName: state.profile.displayName.slice(0, 80),
+    email: state.profile.email ? state.profile.email.slice(0, 120) : undefined,
+    university: state.profile.university ? state.profile.university.slice(0, 100) : undefined,
+    currency: 'INR' as const,
+    language: safeLang,
+    allowanceAmountCents: Math.max(0, Math.round(state.profile.allowanceAmountCents)),
+    nextAllowanceIso: state.profile.nextAllowanceIso.slice(0, 40),
+    cycleDays: Math.min(90, Math.max(7, Math.round(state.profile.cycleDays))),
+  });
+
+  const budgets = state.budgets.map((b) =>
+    stripUndefined({
+      id: b.id,
+      ownerId: uid,
+      category: b.category,
+      limitCents: Math.max(100, Math.round(b.limitCents)),
+      currency: 'INR' as const,
+      monthKey: b.monthKey.slice(0, 10),
+    })
+  );
+
+  const vaults = state.vaults.map((v) =>
+    stripUndefined({
+      id: v.id,
+      ownerId: uid,
+      title: v.title.slice(0, 60),
+      artworkKey: v.artworkKey,
+      targetCents: Math.max(100, Math.round(v.targetCents)),
+      savedCents: Math.max(0, Math.round(v.savedCents)),
+      weeklyAutoCents:
+        v.weeklyAutoCents != null ? Math.max(0, Math.round(v.weeklyAutoCents)) : undefined,
+      currency: 'INR' as const,
+      targetDateIso: v.targetDateIso ? v.targetDateIso.slice(0, 40) : undefined,
+    })
+  );
+
+  const recurring = state.recurring.map((r) =>
+    stripUndefined({
+      id: r.id,
+      ownerId: uid,
+      title: r.title.slice(0, 60),
+      type: r.type,
+      category: String(r.category).slice(0, 30),
+      amountCents: Math.max(100, Math.round(r.amountCents)),
+      currency: 'INR' as const,
+      cadence: r.cadence,
+      nextDueIso: r.nextDueIso.slice(0, 40),
+      active: Boolean(r.active),
+    })
+  );
+
+  return { profile, budgets, vaults, recurring };
 }
 
 export async function testFirestoreConnection(): Promise<void> {
@@ -163,19 +229,18 @@ export async function loadOrSeedFirestoreWorkspace(
       return seeded;
     }
 
-    const [accountsSnap, txSnap, budgetsSnap, vaultsSnap, recurringSnap, circlesSnap] =
-      await Promise.all([
-        getDocs(collection(db, 'users', uid, 'accounts')),
-        getDocs(collection(db, 'users', uid, 'transactions')),
-        getDocs(collection(db, 'users', uid, 'budgets')),
-        getDocs(collection(db, 'users', uid, 'vaults')),
-        getDocs(collection(db, 'users', uid, 'recurring')),
-        getDocs(collection(db, 'users', uid, 'circles')),
-      ]);
+    // Only load app preferences & planning config from Firestore.
+    // Transactions, accounts/VPAs, circles, and SMS imports stay local to the device.
+    const [budgetsSnap, vaultsSnap, recurringSnap] = await Promise.all([
+      getDocs(collection(db, 'users', uid, 'budgets')),
+      getDocs(collection(db, 'users', uid, 'vaults')),
+      getDocs(collection(db, 'users', uid, 'recurring')),
+    ]);
 
     const profileData = profileSnap.data();
     return sanitizeWorkspaceState(
       {
+        ...fallbackState,
         profile: {
           ...fallbackState.profile,
           uid,
@@ -186,8 +251,11 @@ export async function loadOrSeedFirestoreWorkspace(
           university: profileData.university
             ? String(profileData.university)
             : fallbackState.profile.university,
-          currency: profileData.currency || 'INR',
-          language: profileData.language || fallbackState.profile.language,
+          currency: 'INR',
+          language:
+            profileData.language === 'hinglish' || profileData.language === 'en'
+              ? profileData.language
+              : fallbackState.profile.language,
           allowanceAmountCents:
             profileData.allowanceAmountCents != null
               ? Number(profileData.allowanceAmountCents)
@@ -199,25 +267,19 @@ export async function loadOrSeedFirestoreWorkspace(
             profileData.cycleDays != null
               ? Number(profileData.cycleDays)
               : fallbackState.profile.cycleDays,
-          onboardingCompleted:
-            typeof profileData.onboardingCompleted === 'boolean'
-              ? profileData.onboardingCompleted
-              : fallbackState.profile.onboardingCompleted,
         },
-        accounts: accountsSnap.docs.map((d) => d.data()),
-        transactions: txSnap.docs
-          .map((d) => d.data() as MintlyWorkspaceState['transactions'][number])
-          .sort(
-            (a, b) =>
-              new Date(b.occurredAtUtc).getTime() - new Date(a.occurredAtUtc).getTime()
-          ),
-        budgets: budgetsSnap.docs.map((d) => d.data()),
-        vaults: vaultsSnap.docs.map((d) => d.data()),
-        recurring: recurringSnap.docs.map((d) => d.data()),
-        circles: circlesSnap.docs.map((d) => d.data()),
-        roundUp: fallbackState.roundUp,
-        rewards: fallbackState.rewards,
-        auditLogs: fallbackState.auditLogs,
+        budgets:
+          budgetsSnap.docs.length > 0
+            ? budgetsSnap.docs.map((d) => d.data())
+            : fallbackState.budgets,
+        vaults:
+          vaultsSnap.docs.length > 0
+            ? vaultsSnap.docs.map((d) => d.data())
+            : fallbackState.vaults,
+        recurring:
+          recurringSnap.docs.length > 0
+            ? recurringSnap.docs.map((d) => d.data())
+            : fallbackState.recurring,
       },
       fallbackState
     );
@@ -237,86 +299,36 @@ export async function persistFullWorkspaceToFirestore(
 ): Promise<void> {
   if (firestoreQuotaExhausted) return;
   try {
+    const payload = buildFirestorePreferencesPayload(uid, state);
     const batch = writeBatch(db);
     const userRef = doc(db, 'users', uid);
+
     batch.set(
       userRef,
-      stripUndefined({
-        uid,
-        displayName: state.profile.displayName.slice(0, 80),
-        email: state.profile.email ? state.profile.email.slice(0, 120) : undefined,
-        university: state.profile.university
-          ? state.profile.university.slice(0, 100)
-          : undefined,
-        currency: 'INR',
-        language: state.profile.language,
-        allowanceAmountCents: Math.round(state.profile.allowanceAmountCents),
-        nextAllowanceIso: state.profile.nextAllowanceIso,
-        cycleDays: Math.round(state.profile.cycleDays),
+      {
+        ...payload.profile,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      }),
+      },
       { merge: true }
     );
 
-    for (const acc of state.accounts) {
-      batch.set(
-        doc(db, 'users', uid, 'accounts', acc.id),
-        stripUndefined({
-          ...acc,
-          ownerId: uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
+    for (const b of payload.budgets) {
+      batch.set(doc(db, 'users', uid, 'budgets', String(b.id)), {
+        ...b,
+        updatedAt: serverTimestamp(),
+      });
     }
-    for (const tx of state.transactions) {
-      batch.set(
-        doc(db, 'users', uid, 'transactions', tx.id),
-        stripUndefined({
-          ...tx,
-          ownerId: uid,
-          createdAt: serverTimestamp(),
-        })
-      );
+
+    for (const v of payload.vaults) {
+      batch.set(doc(db, 'users', uid, 'vaults', String(v.id)), {
+        ...v,
+        updatedAt: serverTimestamp(),
+      });
     }
-    for (const b of state.budgets) {
-      batch.set(
-        doc(db, 'users', uid, 'budgets', b.id),
-        stripUndefined({
-          ...b,
-          ownerId: uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-    for (const v of state.vaults) {
-      batch.set(
-        doc(db, 'users', uid, 'vaults', v.id),
-        stripUndefined({
-          ...v,
-          ownerId: uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
-    }
-    for (const r of state.recurring) {
-      batch.set(
-        doc(db, 'users', uid, 'recurring', r.id),
-        stripUndefined({
-          ...r,
-          ownerId: uid,
-        })
-      );
-    }
-    for (const c of state.circles) {
-      batch.set(
-        doc(db, 'users', uid, 'circles', c.id),
-        stripUndefined({
-          ...c,
-          ownerId: uid,
-          updatedAt: serverTimestamp(),
-        })
-      );
+
+    for (const r of payload.recurring) {
+      batch.set(doc(db, 'users', uid, 'recurring', String(r.id)), r);
     }
 
     await batch.commit();
@@ -327,32 +339,5 @@ export async function persistFullWorkspaceToFirestore(
       return;
     }
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-  }
-}
-
-export async function syncFirestoreDoc(
-  uid: string,
-  subcollection: 'accounts' | 'transactions' | 'budgets' | 'vaults' | 'recurring' | 'circles',
-  docId: string,
-  payload: Record<string, unknown>,
-  timestampField: 'createdAt' | 'updatedAt' | null = 'updatedAt'
-) {
-  if (firestoreQuotaExhausted) return;
-  const path = `users/${uid}/${subcollection}/${docId}`;
-  try {
-    const cleanPayload: Record<string, unknown> = stripUndefined({
-      ...payload,
-      ownerId: uid,
-    });
-    if (timestampField) {
-      cleanPayload[timestampField] = serverTimestamp();
-    }
-    await setDoc(doc(db, 'users', uid, subcollection, docId), cleanPayload, { merge: true });
-  } catch (error) {
-    if (isQuotaOrRateError(error)) {
-      firestoreQuotaExhausted = true;
-      return;
-    }
-    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

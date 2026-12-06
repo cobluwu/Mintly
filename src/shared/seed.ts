@@ -1,12 +1,107 @@
 import type { MintlyWorkspaceState, Transaction } from './types';
+import { toIstDateKey } from './finance';
+
+/**
+ * Authoritative varied IST clock times (hour, minute) for every seed transaction.
+ * Used both for fresh seeds and to repair legacy persisted workspaces whose seed
+ * timestamps collapsed onto a single time-of-day (e.g. 4:58 AM).
+ */
+export const SEED_TX_IST_TIME_MAP: Record<string, { hour: number; minute: number }> = {
+  tx_01: { hour: 10, minute: 35 },
+  tx_02: { hour: 9, minute: 10 },
+  tx_03: { hour: 23, minute: 25 },
+  tx_04: { hour: 13, minute: 15 },
+  tx_05: { hour: 11, minute: 5 },
+  tx_06: { hour: 19, minute: 45 },
+  tx_07: { hour: 18, minute: 10 },
+  tx_08: { hour: 17, minute: 0 },
+  tx_09: { hour: 22, minute: 40 },
+  tx_10: { hour: 19, minute: 30 },
+  tx_11: { hour: 16, minute: 30 },
+  tx_12: { hour: 11, minute: 20 },
+  tx_13: { hour: 15, minute: 10 },
+  tx_14: { hour: 8, minute: 45 },
+  tx_15: { hour: 17, minute: 25 },
+  tx_16: { hour: 12, minute: 10 },
+  tx_17: { hour: 0, minute: 25 },
+  tx_18: { hour: 18, minute: 50 },
+  tx_19: { hour: 20, minute: 15 },
+  tx_20: { hour: 10, minute: 25 },
+  tx_21: { hour: 16, minute: 20 },
+  tx_22: { hour: 6, minute: 40 },
+  tx_23: { hour: 11, minute: 0 },
+  tx_24: { hour: 9, minute: 5 },
+  tx_25: { hour: 12, minute: 30 },
+  tx_26: { hour: 14, minute: 15 },
+  tx_27: { hour: 17, minute: 45 },
+  tx_28: { hour: 10, minute: 0 },
+  tx_29: { hour: 17, minute: 20 },
+  tx_30: { hour: 20, minute: 15 },
+  tx_31: { hour: 11, minute: 15 },
+  tx_32: { hour: 13, minute: 0 },
+  tx_33: { hour: 7, minute: 55 },
+  tx_34: { hour: 13, minute: 15 },
+  tx_35: { hour: 15, minute: 45 },
+  tx_36: { hour: 22, minute: 50 },
+  tx_37: { hour: 10, minute: 10 },
+  tx_38: { hour: 17, minute: 30 },
+  tx_39: { hour: 11, minute: 0 },
+  tx_40: { hour: 9, minute: 0 },
+};
+
+/**
+ * Builds a UTC ISO timestamp corresponding to an exact IST calendar date
+ * (shifted by deltaDays from baseIso's IST date) and IST hour/minute.
+ */
+export function buildIstTimestamp(
+  istDateKey: string,
+  istHour: number,
+  istMinute: number
+): string {
+  const [y, m, d] = istDateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0, 0));
+  const totalMinutesUtc = istHour * 60 + istMinute - 330; // IST = UTC+05:30
+  dt.setUTCMinutes(totalMinutesUtc);
+  return dt.toISOString();
+}
 
 function addDaysIstIso(baseIso: string, deltaDays: number, istHour = 14, istMinute = 15): string {
-  const base = new Date(baseIso);
-  // Shift base to target day and set clean UTC timestamp corresponding to IST hour/min (IST = UTC+05:30)
-  const dt = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + deltaDays));
+  const baseKey = toIstDateKey(baseIso);
+  const [y, m, d] = baseKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + deltaDays, 0, 0, 0, 0));
   const totalMinutesUtc = istHour * 60 + istMinute - 330; // subtract 5h30m
   dt.setUTCMinutes(totalMinutesUtc);
   return dt.toISOString();
+}
+
+/**
+ * Keeps all 24 current-month seed transactions inside the active IST calendar month
+ * even when seeded on days 1..13 of a month, while preserving exact offsets on day >= 14.
+ */
+function resolveSeedDeltaDays(baseIso: string, nominalDeltaDays: number): number {
+  const baseKey = toIstDateKey(baseIso);
+  const [y, m, d] = baseKey.split('-').map(Number);
+  const dayOfMonth = d || 14;
+  if (dayOfMonth >= 14) {
+    return nominalDeltaDays;
+  }
+
+  // Current-month items have nominalDeltaDays in [0, -13]
+  if (nominalDeltaDays >= -13) {
+    if (dayOfMonth === 1) return 0;
+    const maxOffset = dayOfMonth - 1;
+    return -Math.min(maxOffset, Math.round((Math.abs(nominalDeltaDays) / 13) * maxOffset));
+  }
+
+  // Previous-month items (nominalDeltaDays in [-16, -44]) map cleanly inside the previous IST month
+  const prevMonthLastDay = new Date(Date.UTC(y || 2026, (m || 1) - 1, 0)).getUTCDate();
+  const ratio = Math.min(1, Math.max(0, (Math.abs(nominalDeltaDays) - 16) / 28));
+  const daysIntoPrevFromEnd = Math.round(ratio * Math.max(1, prevMonthLastDay - 1));
+  return -(dayOfMonth + daysIntoPrevFromEnd);
+}
+
+function addSeedTxIstIso(baseIso: string, nominalDeltaDays: number, istHour: number, istMinute: number): string {
+  return addDaysIstIso(baseIso, resolveSeedDeltaDays(baseIso, nominalDeltaDays), istHour, istMinute);
 }
 
 function nextFirstOfMonth(dateKey: string): string {
@@ -24,8 +119,8 @@ function makeSeedTransactions(
   nowIso: string,
   ownerId: string
 ): Transaction[] {
-  // 24 transactions in current month (Nov 2026) + 16 transactions in previous month (Oct 2026) = 40 total
-  return [
+  // 24 transactions in current IST month + 16 transactions in previous IST month = 40 total
+  const raw: Transaction[] = [
     // --- TODAY (14 Nov) ---
     {
       id: 'tx_01',
@@ -33,13 +128,13 @@ function makeSeedTransactions(
       accountId: 'acc_cash',
       type: 'expense',
       status: 'posted',
-      amountCents: 3000, // ₹30
+      amountCents: 4500, // ₹45
       currency: 'INR',
       category: 'dining',
       merchant: 'Chai Tapri (Main Gate)',
       note: 'Masala chai + bun maska before OS lab',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, 0, 10, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, 0, 10, 35),
       idempotencyKey: 'seed-in-tx-01',
     },
     {
@@ -48,7 +143,7 @@ function makeSeedTransactions(
       accountId: 'acc_upi_lite',
       type: 'expense',
       status: 'posted',
-      amountCents: 6500, // ₹65
+      amountCents: 7000, // ₹70
       currency: 'INR',
       category: 'transport',
       merchant: 'Rapido Bike Taxi',
@@ -56,7 +151,7 @@ function makeSeedTransactions(
       paymentMode: 'upi_lite',
       upiRef: '431910284712',
       paidToUpiId: 'rapido@yesbank',
-      occurredAtUtc: addDaysIstIso(nowIso, 0, 9, 10),
+      occurredAtUtc: addSeedTxIstIso(nowIso, 0, 9, 10),
       idempotencyKey: 'seed-in-tx-02',
     },
     // --- YESTERDAY (13 Nov) ---
@@ -66,16 +161,16 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 24500, // ₹245
+      amountCents: 74500, // ₹745
       currency: 'INR',
       category: 'dining',
       merchant: 'Swiggy',
-      note: 'Paneer tikka roll combo after late study',
+      note: 'Paneer tikka rolls & shakes with hostel wing after late lab',
       paymentMode: 'upi',
       upiRef: '431884920114',
       paidToUpiId: 'swiggy@icici',
       roundUpPaise: 500,
-      occurredAtUtc: addDaysIstIso(nowIso, -1, 22, 20),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -1, 23, 25),
       idempotencyKey: 'seed-in-tx-03',
     },
     {
@@ -84,13 +179,13 @@ function makeSeedTransactions(
       accountId: 'acc_mess',
       type: 'expense',
       status: 'posted',
-      amountCents: 9500, // ₹95
+      amountCents: 13500, // ₹135
       currency: 'INR',
       category: 'dining',
       merchant: 'College Canteen',
       note: 'Lunch thali + buttermilk',
       paymentMode: 'card',
-      occurredAtUtc: addDaysIstIso(nowIso, -1, 13, 35),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -1, 13, 15),
       idempotencyKey: 'seed-in-tx-04',
     },
     {
@@ -105,7 +200,7 @@ function makeSeedTransactions(
       merchant: 'Local Xerox Shop',
       note: 'DBMS past-year papers (24 pages @ ₹2)',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -1, 11, 5),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -1, 11, 5),
       idempotencyKey: 'seed-in-tx-05',
     },
     // --- THIS WEEK EARLIER (12 Nov - 9 Nov) ---
@@ -115,7 +210,7 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 34000, // ₹340
+      amountCents: 54000, // ₹540
       currency: 'INR',
       category: 'groceries',
       merchant: 'Blinkit',
@@ -123,7 +218,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '431772019382',
       paidToUpiId: 'blinkit@hdfcbank',
-      occurredAtUtc: addDaysIstIso(nowIso, -2, 19, 45),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -2, 19, 45),
       idempotencyKey: 'seed-in-tx-06',
     },
     {
@@ -132,7 +227,7 @@ function makeSeedTransactions(
       accountId: 'acc_upi_lite',
       type: 'expense',
       status: 'posted',
-      amountCents: 8000, // ₹80
+      amountCents: 11000, // ₹110
       currency: 'INR',
       category: 'transport',
       merchant: 'Campus Auto Stand',
@@ -140,7 +235,7 @@ function makeSeedTransactions(
       paymentMode: 'upi_lite',
       upiRef: '431655210941',
       paidToUpiId: 'rameshauto@okicici',
-      occurredAtUtc: addDaysIstIso(nowIso, -3, 18, 10),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -3, 18, 10),
       idempotencyKey: 'seed-in-tx-07',
     },
     {
@@ -157,7 +252,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '431591204455',
       incomeSource: 'tutoring',
-      occurredAtUtc: addDaysIstIso(nowIso, -4, 17, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -4, 17, 0),
       idempotencyKey: 'seed-in-tx-08',
     },
     {
@@ -166,15 +261,15 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 22000, // ₹220
+      amountCents: 62000, // ₹620
       currency: 'INR',
       category: 'dining',
       merchant: 'Zomato',
-      note: 'Masala dosa & filter coffee order',
+      note: 'Masala dosa, idli & filter coffee late-night study order',
       paymentMode: 'upi',
       upiRef: '431543891002',
       paidToUpiId: 'zomato@okaxis',
-      occurredAtUtc: addDaysIstIso(nowIso, -4, 21, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -4, 22, 40),
       idempotencyKey: 'seed-in-tx-09',
     },
     {
@@ -183,7 +278,7 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 35000, // ₹350
+      amountCents: 40000, // ₹400
       currency: 'INR',
       category: 'fun',
       merchant: 'PVR Cinemas',
@@ -191,7 +286,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '431490123418',
       paidToUpiId: 'bookmyshow@icici',
-      occurredAtUtc: addDaysIstIso(nowIso, -5, 19, 30),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -5, 19, 30),
       idempotencyKey: 'seed-in-tx-10',
     },
     {
@@ -200,16 +295,16 @@ function makeSeedTransactions(
       accountId: 'acc_upi_lite',
       type: 'expense',
       status: 'posted',
-      amountCents: 19500, // ₹195
+      amountCents: 39500, // ₹395
       currency: 'INR',
       category: 'groceries',
       merchant: 'Zepto',
-      note: 'Cold coffee cans & biscuits for hostel',
+      note: 'Cold coffee cans, protein bars & biscuits for hostel',
       paymentMode: 'upi_lite',
       upiRef: '431411882710',
       paidToUpiId: 'zepto@ybl',
       roundUpPaise: 500,
-      occurredAtUtc: addDaysIstIso(nowIso, -5, 16, 40),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -5, 16, 30),
       idempotencyKey: 'seed-in-tx-11',
     },
     // --- EARLIER IN NOVEMBER (8 Nov - 1 Nov) ---
@@ -219,7 +314,7 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 20000, // ₹200
+      amountCents: 45000, // ₹450
       currency: 'INR',
       category: 'transport',
       merchant: 'Metro Card Recharge',
@@ -227,7 +322,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '431378450199',
       paidToUpiId: 'dmrc@sbi',
-      occurredAtUtc: addDaysIstIso(nowIso, -6, 11, 20),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -6, 11, 20),
       idempotencyKey: 'seed-in-tx-12',
     },
     {
@@ -236,15 +331,15 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 38000, // ₹380
+      amountCents: 11000, // ₹110
       currency: 'INR',
       category: 'textbooks',
       merchant: 'Vidya Book Store',
-      note: 'Computer Networks reference manual + spiral pads',
+      note: 'Spiral lab records + graph sheets',
       paymentMode: 'upi',
       upiRef: '431290441122',
       paidToUpiId: 'vidyabooks@okhdfc',
-      occurredAtUtc: addDaysIstIso(nowIso, -7, 15, 10),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -7, 15, 10),
       idempotencyKey: 'seed-in-tx-13',
     },
     {
@@ -253,13 +348,13 @@ function makeSeedTransactions(
       accountId: 'acc_cash',
       type: 'expense',
       status: 'posted',
-      amountCents: 18000, // ₹180
+      amountCents: 8000, // ₹80
       currency: 'INR',
       category: 'laundry',
       merchant: 'Hostel Block Laundry',
-      note: 'Weekly wash + steam iron (12 pieces)',
+      note: 'Weekly wash + steam iron (8 pieces)',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -7, 9, 45),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -7, 8, 45),
       idempotencyKey: 'seed-in-tx-14',
     },
     {
@@ -268,15 +363,15 @@ function makeSeedTransactions(
       accountId: 'acc_upi_lite',
       type: 'expense',
       status: 'posted',
-      amountCents: 24000, // ₹240
+      amountCents: 8000, // ₹80
       currency: 'INR',
       category: 'health',
       merchant: 'Apollo Pharmacy',
-      note: 'Vitamin D + paracetamol + band-aids',
+      note: 'Paracetamol + ORS + band-aids',
       paymentMode: 'upi_lite',
       upiRef: '431183459012',
       paidToUpiId: 'apollo@icici',
-      occurredAtUtc: addDaysIstIso(nowIso, -8, 17, 25),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -8, 17, 25),
       idempotencyKey: 'seed-in-tx-15',
     },
     {
@@ -285,16 +380,16 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 29900, // ₹299
+      amountCents: 14900, // ₹149
       currency: 'INR',
       category: 'subscriptions',
       merchant: 'Airtel Prepaid 5G',
-      note: '28-day student 2GB/day recharge',
+      note: 'Campus data add-on recharge pack',
       paymentMode: 'upi',
       upiRef: '431099231845',
       paidToUpiId: 'airtel@okbank',
       roundUpPaise: 100,
-      occurredAtUtc: addDaysIstIso(nowIso, -9, 12, 10),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -9, 12, 10),
       idempotencyKey: 'seed-in-tx-16',
     },
     {
@@ -312,7 +407,7 @@ function makeSeedTransactions(
       upiRef: '431010482910',
       paidToUpiId: 'spotify@icici',
       roundUpPaise: 100,
-      occurredAtUtc: addDaysIstIso(nowIso, -10, 8, 5),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -10, 0, 25),
       idempotencyKey: 'seed-in-tx-17',
     },
     {
@@ -329,7 +424,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '430982110443',
       paidToUpiId: 'techfest@sbi',
-      occurredAtUtc: addDaysIstIso(nowIso, -10, 18, 50),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -10, 18, 50),
       idempotencyKey: 'seed-in-tx-18',
     },
     {
@@ -338,13 +433,13 @@ function makeSeedTransactions(
       accountId: 'acc_mess',
       type: 'expense',
       status: 'posted',
-      amountCents: 11000, // ₹110
+      amountCents: 30000, // ₹300
       currency: 'INR',
       category: 'dining',
       merchant: 'College Canteen',
-      note: 'Egg fried rice + cold coffee',
+      note: 'Egg fried rice + cold coffee with project group',
       paymentMode: 'card',
-      occurredAtUtc: addDaysIstIso(nowIso, -11, 20, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -11, 20, 15),
       idempotencyKey: 'seed-in-tx-19',
     },
     {
@@ -353,13 +448,13 @@ function makeSeedTransactions(
       accountId: 'acc_cash',
       type: 'expense',
       status: 'posted',
-      amountCents: 16000, // ₹160
+      amountCents: 21500, // ₹215
       currency: 'INR',
       category: 'groceries',
       merchant: 'Sharma Kirana Store',
       note: 'Detergent sachet, banana & milk tetra',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -11, 10, 30),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -11, 10, 25),
       idempotencyKey: 'seed-in-tx-20',
     },
     {
@@ -368,15 +463,15 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 45000, // ₹450
+      amountCents: 7000, // ₹70
       currency: 'INR',
       category: 'festivals',
       merchant: "Haldiram's Festive Box",
-      note: 'Diwali kaju katli box for hostel wing',
+      note: 'Diwali sweets share for hostel wing',
       paymentMode: 'upi',
       upiRef: '430720118932',
       paidToUpiId: 'haldirams@hdfcbank',
-      occurredAtUtc: addDaysIstIso(nowIso, -12, 16, 20),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -12, 16, 20),
       idempotencyKey: 'seed-in-tx-21',
     },
     {
@@ -385,15 +480,15 @@ function makeSeedTransactions(
       accountId: 'acc_bank',
       type: 'expense',
       status: 'posted',
-      amountCents: 42000, // ₹420
+      amountCents: 7000, // ₹70
       currency: 'INR',
       category: 'trips',
       merchant: 'Nandi Hills Shuttle',
-      note: 'Sunday sunrise bus pass share',
+      note: 'Sunday sunrise bus seat booking',
       paymentMode: 'upi',
       upiRef: '430619042188',
       paidToUpiId: 'redbus@icici',
-      occurredAtUtc: addDaysIstIso(nowIso, -12, 6, 40),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -12, 6, 40),
       idempotencyKey: 'seed-in-tx-22',
     },
     {
@@ -409,7 +504,7 @@ function makeSeedTransactions(
       note: 'Monthly B.Tech academic stipend',
       paymentMode: 'bank',
       incomeSource: 'scholarship',
-      occurredAtUtc: addDaysIstIso(nowIso, -11, 11, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -11, 11, 0),
       idempotencyKey: 'seed-in-tx-23',
     },
     {
@@ -425,7 +520,7 @@ function makeSeedTransactions(
       note: 'From Mom & Dad (1st of month)',
       paymentMode: 'bank',
       incomeSource: 'pocket_money',
-      occurredAtUtc: addDaysIstIso(nowIso, -13, 9, 5),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -13, 9, 5),
       idempotencyKey: 'seed-in-tx-24',
     },
 
@@ -443,7 +538,7 @@ function makeSeedTransactions(
       note: 'Chole bhature Sunday brunch',
       paymentMode: 'upi',
       upiRef: '429910382190',
-      occurredAtUtc: addDaysIstIso(nowIso, -16, 12, 30),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -16, 12, 30),
       idempotencyKey: 'seed-in-tx-25',
     },
     {
@@ -459,7 +554,7 @@ function makeSeedTransactions(
       note: 'USB-C hub + graph notebooks',
       paymentMode: 'upi',
       upiRef: '429822901841',
-      occurredAtUtc: addDaysIstIso(nowIso, -18, 14, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -18, 14, 15),
       idempotencyKey: 'seed-in-tx-26',
     },
     {
@@ -475,7 +570,7 @@ function makeSeedTransactions(
       note: 'Monthly student gym pass',
       paymentMode: 'upi',
       upiRef: '429710394812',
-      occurredAtUtc: addDaysIstIso(nowIso, -19, 17, 45),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -19, 17, 45),
       idempotencyKey: 'seed-in-tx-27',
     },
     {
@@ -490,7 +585,7 @@ function makeSeedTransactions(
       merchant: 'Hostel Mess Monthly Fee',
       note: 'October mess dining bill',
       paymentMode: 'bank',
-      occurredAtUtc: addDaysIstIso(nowIso, -21, 10, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -21, 10, 0),
       idempotencyKey: 'seed-in-tx-28',
     },
     {
@@ -505,7 +600,7 @@ function makeSeedTransactions(
       merchant: 'Chai Tapri (Main Gate)',
       note: 'Adrak chai after evening tutorial',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -22, 17, 20),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -22, 17, 20),
       idempotencyKey: 'seed-in-tx-29',
     },
     {
@@ -521,7 +616,7 @@ function makeSeedTransactions(
       note: 'Hostel snacks & cold brew bottles',
       paymentMode: 'upi',
       upiRef: '429501293844',
-      occurredAtUtc: addDaysIstIso(nowIso, -24, 20, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -24, 20, 15),
       idempotencyKey: 'seed-in-tx-30',
     },
     {
@@ -536,7 +631,7 @@ function makeSeedTransactions(
       merchant: 'Campus Auto Stand',
       note: 'Auto to city library',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -25, 11, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -25, 11, 15),
       idempotencyKey: 'seed-in-tx-31',
     },
     {
@@ -552,7 +647,7 @@ function makeSeedTransactions(
       note: 'Monthly student pack',
       paymentMode: 'upi',
       upiRef: '429410293811',
-      occurredAtUtc: addDaysIstIso(nowIso, -27, 13, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -27, 13, 0),
       idempotencyKey: 'seed-in-tx-32',
     },
     {
@@ -568,7 +663,7 @@ function makeSeedTransactions(
       note: 'October renewal',
       paymentMode: 'upi',
       upiRef: '429388102933',
-      occurredAtUtc: addDaysIstIso(nowIso, -28, 8, 5),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -28, 7, 55),
       idempotencyKey: 'seed-in-tx-33',
     },
     {
@@ -583,7 +678,7 @@ function makeSeedTransactions(
       merchant: 'College Canteen',
       note: 'Rajma chawal plate',
       paymentMode: 'card',
-      occurredAtUtc: addDaysIstIso(nowIso, -29, 13, 15),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -29, 13, 15),
       idempotencyKey: 'seed-in-tx-34',
     },
     {
@@ -598,7 +693,7 @@ function makeSeedTransactions(
       merchant: 'Local Xerox Shop',
       note: 'Algorithms bound notes (36 pages)',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -31, 15, 45),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -31, 15, 45),
       idempotencyKey: 'seed-in-tx-35',
     },
     {
@@ -614,7 +709,7 @@ function makeSeedTransactions(
       note: 'Mid-sem break movie & fries',
       paymentMode: 'upi',
       upiRef: '429102938471',
-      occurredAtUtc: addDaysIstIso(nowIso, -33, 21, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -33, 22, 50),
       idempotencyKey: 'seed-in-tx-36',
     },
     {
@@ -629,7 +724,7 @@ function makeSeedTransactions(
       merchant: 'Hostel Block Laundry',
       note: 'October laundry bundle',
       paymentMode: 'cash',
-      occurredAtUtc: addDaysIstIso(nowIso, -35, 10, 10),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -35, 10, 10),
       idempotencyKey: 'seed-in-tx-37',
     },
     {
@@ -646,7 +741,7 @@ function makeSeedTransactions(
       paymentMode: 'upi',
       upiRef: '428910293811',
       incomeSource: 'tutoring',
-      occurredAtUtc: addDaysIstIso(nowIso, -37, 17, 30),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -37, 17, 30),
       idempotencyKey: 'seed-in-tx-38',
     },
     {
@@ -662,7 +757,7 @@ function makeSeedTransactions(
       note: 'October stipend credit',
       paymentMode: 'bank',
       incomeSource: 'scholarship',
-      occurredAtUtc: addDaysIstIso(nowIso, -41, 11, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -41, 11, 0),
       idempotencyKey: 'seed-in-tx-39',
     },
     {
@@ -678,17 +773,40 @@ function makeSeedTransactions(
       note: 'From Mom & Dad (1st Oct)',
       paymentMode: 'bank',
       incomeSource: 'pocket_money',
-      occurredAtUtc: addDaysIstIso(nowIso, -44, 9, 0),
+      occurredAtUtc: addSeedTxIstIso(nowIso, -44, 9, 0),
       idempotencyKey: 'seed-in-tx-40',
     },
   ];
+
+  // Guarantee distinct IST HH:MM on every calendar day even when early-month clamping shares days
+  const seenByDay = new Map<string, Set<string>>();
+  return raw.map((tx) => {
+    const dayKey = toIstDateKey(tx.occurredAtUtc);
+    const seedSlot = SEED_TX_IST_TIME_MAP[tx.id];
+    let hour = seedSlot?.hour ?? 12;
+    let minute = seedSlot?.minute ?? 15;
+    if (!seenByDay.has(dayKey)) seenByDay.set(dayKey, new Set());
+    const used = seenByDay.get(dayKey)!;
+    while (used.has(`${hour}:${minute}`)) {
+      minute += 17;
+      if (minute >= 60) {
+        minute -= 60;
+        hour = (hour + 1) % 24;
+      }
+    }
+    used.add(`${hour}:${minute}`);
+    return {
+      ...tx,
+      occurredAtUtc: buildIstTimestamp(dayKey, hour, minute),
+    };
+  });
 }
 
 export function createInitialSeedState(
   nowIso = '2026-11-14T08:30:00.000Z',
   ownerId = 'student_maya_in'
 ): MintlyWorkspaceState {
-  const istDateKey = nowIso.slice(0, 10);
+  const istDateKey = toIstDateKey(nowIso);
   const monthKey = istDateKey.slice(0, 7);
   const lastAllowanceIso = firstOfCurrentMonth(istDateKey);
   const nextAllowanceIso = nextFirstOfMonth(istDateKey);
@@ -709,6 +827,7 @@ export function createInitialSeedState(
       nextAllowanceIso,
       cycleDays: 30,
       onboardingCompleted: true,
+      mode: 'demo',
     },
     accounts: [
       {
@@ -897,6 +1016,8 @@ export function createInitialSeedState(
         amountCents: 29900, // ₹299
         currency: 'INR',
         cadence: 'monthly',
+        dayOfMonth: 18,
+        autopayEnabled: true,
         nextDueIso: '2026-11-18',
         active: true,
       },
@@ -909,6 +1030,8 @@ export function createInitialSeedState(
         amountCents: 320000, // ₹3,200
         currency: 'INR',
         cadence: 'monthly',
+        dayOfMonth: 20,
+        autopayEnabled: true,
         nextDueIso: '2026-11-20',
         active: true,
       },
@@ -921,6 +1044,8 @@ export function createInitialSeedState(
         amountCents: 5900, // ₹59
         currency: 'INR',
         cadence: 'monthly',
+        dayOfMonth: 24,
+        autopayEnabled: true,
         nextDueIso: '2026-11-24',
         active: true,
       },
@@ -933,6 +1058,8 @@ export function createInitialSeedState(
         amountCents: 65000, // ₹650
         currency: 'INR',
         cadence: 'monthly',
+        dayOfMonth: 28,
+        autopayEnabled: true,
         nextDueIso: '2026-11-28',
         active: true,
       },
@@ -945,6 +1072,8 @@ export function createInitialSeedState(
         amountCents: 1500000, // ₹15,000
         currency: 'INR',
         cadence: 'monthly',
+        dayOfMonth: 15,
+        autopayEnabled: false,
         nextDueIso: '2026-12-15',
         active: true,
       },
@@ -1137,8 +1266,8 @@ export function createInitialSeedState(
     rewards: {
       coins: 240,
       streakDays: 5,
-      unlockedItemIds: ['mochi_specs'],
-      equippedAccessoryId: 'mochi_specs',
+      unlockedItemIds: ['mint'],
+      equippedThemeId: 'mint',
     },
     auditLogs: [
       {
@@ -1150,3 +1279,113 @@ export function createInitialSeedState(
     ],
   };
 }
+
+/**
+ * Creates a genuinely empty fresh-start workspace shell before onboarding finishes:
+ * - 4 standard campus account shells all at ₹0
+ * - 6 standard monthly budget categories at default limits (₹0 spent / 0% used)
+ * - Zero transactions, zero circles, zero vaults, zero recurring bills, zero notifications
+ */
+export function createFreshWorkspaceShell(
+  nowIso = new Date().toISOString(),
+  ownerId = 'fresh-student-in'
+): MintlyWorkspaceState {
+  const istToday = toIstDateKey(nowIso);
+  const monthKey = istToday.slice(0, 7);
+  const nextAllowanceIso = nextFirstOfMonth(istToday);
+  const lastAllowanceIso = firstOfCurrentMonth(istToday);
+
+  return {
+    profile: {
+      uid: ownerId,
+      displayName: 'You',
+      university: 'Campus Workspace',
+      stayType: 'hostel',
+      currency: 'INR',
+      language: 'en',
+      allowanceAmountCents: 1200000,
+      allowanceSource: 'pocket_money',
+      allowanceDayOfMonth: 1,
+      lastAllowanceIso,
+      nextAllowanceIso,
+      cycleDays: 30,
+      onboardingCompleted: false,
+      mode: 'fresh',
+    },
+    accounts: [
+      {
+        id: 'acc_bank',
+        ownerId,
+        name: 'Student Savings',
+        type: 'bank',
+        currency: 'INR',
+        balanceCents: 0,
+        institution: 'Primary Bank Account',
+        lastSyncedIso: nowIso,
+        frozen: false,
+        dailyLimitCents: 1000000,
+      },
+      {
+        id: 'acc_upi_lite',
+        ownerId,
+        name: 'UPI Lite',
+        type: 'upi_lite',
+        currency: 'INR',
+        balanceCents: 0,
+        institution: 'Mintly UPI Lite',
+        lastSyncedIso: nowIso,
+        frozen: false,
+        dailyLimitCents: 200000,
+      },
+      {
+        id: 'acc_cash',
+        ownerId,
+        name: 'Cash in Hand',
+        type: 'cash',
+        currency: 'INR',
+        balanceCents: 0,
+        institution: 'Pocket Wallet',
+        lastSyncedIso: nowIso,
+        frozen: false,
+        dailyLimitCents: 200000,
+      },
+      {
+        id: 'acc_mess',
+        ownerId,
+        name: 'Mess / Canteen Card',
+        type: 'mess_card',
+        currency: 'INR',
+        balanceCents: 0,
+        institution: 'Campus Prepaid Card',
+        lastSyncedIso: nowIso,
+        frozen: false,
+        dailyLimitCents: 150000,
+      },
+    ],
+    transactions: [],
+    budgets: [
+      { id: 'bud_dining', ownerId, category: 'dining', limitCents: 300000, currency: 'INR', monthKey },
+      { id: 'bud_groceries', ownerId, category: 'groceries', limitCents: 150000, currency: 'INR', monthKey },
+      { id: 'bud_fun', ownerId, category: 'fun', limitCents: 120000, currency: 'INR', monthKey },
+      { id: 'bud_transport', ownerId, category: 'transport', limitCents: 80000, currency: 'INR', monthKey },
+      { id: 'bud_textbooks', ownerId, category: 'textbooks', limitCents: 60000, currency: 'INR', monthKey },
+      { id: 'bud_subs', ownerId, category: 'subscriptions', limitCents: 50000, currency: 'INR', monthKey },
+    ],
+    vaults: [],
+    recurring: [],
+    circles: [],
+    roundUp: {
+      enabled: false,
+      targetVaultId: '',
+      monthlySavedCents: 0,
+    },
+    rewards: {
+      coins: 0,
+      streakDays: 1,
+      unlockedItemIds: ['mint'],
+      equippedThemeId: 'mint',
+    },
+    auditLogs: [],
+  };
+}
+

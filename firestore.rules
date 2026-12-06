@@ -29,11 +29,11 @@ service cloud.firestore {
     }
 
     function isCurrency(val) {
-      return val is string && val in ['USD', 'EUR', 'GBP', 'INR'];
+      return val is string && val in ['INR'];
     }
 
     function isLanguage(val) {
-      return val is string && val in ['en', 'es', 'fr', 'hi'];
+      return val is string && val in ['en', 'hinglish', 'hi'];
     }
 
     function isValidUserProfile(data, userId) {
@@ -58,44 +58,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAccount(data, userId, accountId) {
-      return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'currency', 'balanceCents', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'type', 'currency', 'balanceCents', 'institution', 'lastFour', 'updatedAt'])
-        && data.id is string && data.id == accountId && isValidId(data.id)
-        && data.ownerId is string && data.ownerId == userId
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
-        && data.type is string && data.type in ['checking', 'savings', 'campus_card', 'cash']
-        && isCurrency(data.currency)
-        && data.balanceCents is int && data.balanceCents >= -100000000 && data.balanceCents <= 1000000000
-        && (!('institution' in data) || (data.institution is string && data.institution.size() <= 60))
-        && (!('lastFour' in data) || (data.lastFour is string && data.lastFour.size() <= 4))
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidTransaction(data, userId, txId) {
-      return data.keys().hasAll([
-          'id', 'ownerId', 'accountId', 'type', 'status', 'amountCents',
-          'currency', 'category', 'merchant', 'occurredAtUtc', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'ownerId', 'accountId', 'type', 'status', 'amountCents',
-          'currency', 'category', 'merchant', 'note', 'occurredAtUtc', 'idempotencyKey', 'createdAt'
-        ])
-        && data.id is string && data.id == txId && isValidId(data.id)
-        && data.ownerId is string && data.ownerId == userId
-        && data.accountId is string && isValidId(data.accountId)
-        && data.type is string && data.type in ['expense', 'income', 'transfer']
-        && data.status is string && data.status in ['pending', 'posted', 'reversed', 'failed']
-        && data.amountCents is int && data.amountCents > 0 && data.amountCents <= 100000000
-        && isCurrency(data.currency)
-        && data.category is string && data.category in ['dining', 'groceries', 'transport', 'textbooks', 'subscriptions', 'fun', 'rent', 'income', 'savings']
-        && data.merchant is string && data.merchant.size() >= 1 && data.merchant.size() <= 80
-        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
-        && data.occurredAtUtc is string && data.occurredAtUtc.size() >= 10 && data.occurredAtUtc.size() <= 40
-        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 120))
-        && data.createdAt is timestamp;
-    }
-
     function isValidBudget(data, userId, budgetId) {
       return data.keys().hasAll(['id', 'ownerId', 'category', 'limitCents', 'currency', 'monthKey', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerId', 'category', 'limitCents', 'currency', 'monthKey', 'updatedAt'])
@@ -110,7 +72,7 @@ service cloud.firestore {
 
     function isValidVault(data, userId, vaultId) {
       return data.keys().hasAll(['id', 'ownerId', 'title', 'artworkKey', 'targetCents', 'savedCents', 'currency', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'title', 'artworkKey', 'targetCents', 'savedCents', 'weeklyAutoCents', 'currency', 'targetDateIso', 'contributions', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'artworkKey', 'targetCents', 'savedCents', 'weeklyAutoCents', 'currency', 'targetDateIso', 'updatedAt'])
         && data.id is string && data.id == vaultId && isValidId(data.id)
         && data.ownerId is string && data.ownerId == userId
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
@@ -120,7 +82,6 @@ service cloud.firestore {
         && (!('weeklyAutoCents' in data) || (data.weeklyAutoCents is int && data.weeklyAutoCents >= 0 && data.weeklyAutoCents <= 100000000))
         && isCurrency(data.currency)
         && (!('targetDateIso' in data) || (data.targetDateIso is string && data.targetDateIso.size() <= 40))
-        && (!('contributions' in data) || (data.contributions is list && data.contributions.size() <= 50))
         && data.updatedAt is timestamp;
     }
 
@@ -137,19 +98,6 @@ service cloud.firestore {
         && data.cadence is string && data.cadence in ['weekly', 'monthly']
         && data.nextDueIso is string && data.nextDueIso.size() >= 8 && data.nextDueIso.size() <= 40
         && data.active is bool;
-    }
-
-    function isValidCircle(data, userId, circleId) {
-      return data.keys().hasAll(['id', 'ownerId', 'name', 'currency', 'members', 'expenses', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'name', 'themeColor', 'currency', 'members', 'expenses', 'updatedAt'])
-        && data.id is string && data.id == circleId && isValidId(data.id)
-        && data.ownerId is string && data.ownerId == userId
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
-        && (!('themeColor' in data) || (data.themeColor is string && data.themeColor.size() <= 20))
-        && isCurrency(data.currency)
-        && data.members is list && data.members.size() >= 1 && data.members.size() <= 20
-        && data.expenses is list && data.expenses.size() <= 100
-        && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
@@ -171,38 +119,18 @@ service cloud.firestore {
         ]);
       allow delete: if false;
 
+      // Payment transactions, bank/UPI accounts, and social split records are strictly local-only
+      // and explicitly denied at the database layer so no real payment, UPI, or SMS data can be stored.
       match /accounts/{accountId} {
-        allow get: if isValidId(userId) && isValidId(accountId) && isVerifiedOwner(userId);
-        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(accountId)
-          && isVerifiedOwner(userId)
-          && isValidAccount(incoming(), userId, accountId)
-          && incoming().updatedAt == request.time;
-        allow update: if isValidId(userId) && isValidId(accountId)
-          && isVerifiedOwner(userId)
-          && isValidAccount(incoming(), userId, accountId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'balanceCents', 'institution', 'lastFour', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(accountId) && isVerifiedOwner(userId);
+        allow read, write: if false;
       }
 
       match /transactions/{txId} {
-        allow get: if isValidId(userId) && isValidId(txId) && isVerifiedOwner(userId);
-        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(txId)
-          && isVerifiedOwner(userId)
-          && isValidTransaction(incoming(), userId, txId)
-          && incoming().createdAt == request.time;
-        allow update: if isValidId(userId) && isValidId(txId)
-          && isVerifiedOwner(userId)
-          && isValidTransaction(incoming(), userId, txId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().createdAt == existing().createdAt
-          && incoming().amountCents == existing().amountCents
-          && existing().status != 'reversed'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'category']);
-        allow delete: if false;
+        allow read, write: if false;
+      }
+
+      match /circles/{circleId} {
+        allow read, write: if false;
       }
 
       match /budgets/{budgetId} {
@@ -234,7 +162,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'targetCents', 'savedCents', 'weeklyAutoCents', 'targetDateIso', 'contributions', 'updatedAt'
+            'title', 'targetCents', 'savedCents', 'weeklyAutoCents', 'targetDateIso', 'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(vaultId) && isVerifiedOwner(userId);
       }
@@ -251,22 +179,6 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'nextDueIso', 'amountCents']);
         allow delete: if isValidId(userId) && isValidId(ruleId) && isVerifiedOwner(userId);
-      }
-
-      match /circles/{circleId} {
-        allow get: if isValidId(userId) && isValidId(circleId) && isVerifiedOwner(userId);
-        allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(circleId)
-          && isVerifiedOwner(userId)
-          && isValidCircle(incoming(), userId, circleId)
-          && incoming().updatedAt == request.time;
-        allow update: if isValidId(userId) && isValidId(circleId)
-          && isVerifiedOwner(userId)
-          && isValidCircle(incoming(), userId, circleId)
-          && incoming().ownerId == existing().ownerId
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'members', 'expenses', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(circleId) && isVerifiedOwner(userId);
       }
     }
   }

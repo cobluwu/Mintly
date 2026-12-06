@@ -75,7 +75,7 @@ export const MintlyLogomark: React.FC<LogomarkProps> = ({
             cy="21.5"
             r="9.5"
             fill="var(--sage-300, #A9D6B8)"
-            stroke="#090B0E"
+            stroke="#0E2B2B"
             strokeOpacity="0.25"
             strokeWidth="1.5"
             initial={animateOnLoad ? { scale: 0.6, opacity: 0 } : false}
@@ -87,7 +87,7 @@ export const MintlyLogomark: React.FC<LogomarkProps> = ({
             cx="21.5"
             cy="21.5"
             r="6"
-            stroke="#090B0E"
+            stroke="#0E2B2B"
             strokeOpacity="0.24"
             strokeWidth="1.6"
             strokeDasharray="24 8"
@@ -98,7 +98,7 @@ export const MintlyLogomark: React.FC<LogomarkProps> = ({
           />
           <motion.path
             d="M19 21.5L21.5 18.8L24 21.5L21.5 24.2Z"
-            fill="#090B0E"
+            fill="#0E2B2B"
             fillOpacity="0.82"
             initial={animateOnLoad ? { scale: 0.4, opacity: 0 } : false}
             animate={{ scale: 1, opacity: 1 }}
@@ -124,7 +124,7 @@ export const MintlyLogomark: React.FC<LogomarkProps> = ({
           {/* Chunky rounded M monogram */}
           <motion.path
             d="M10 25V13.5C10 11.8 12.1 11.1 13.2 12.4L18 18.2L22.8 12.4C23.9 11.1 26 11.8 26 13.5V25"
-            stroke="#090B0E"
+            stroke="#0E2B2B"
             strokeWidth="3.6"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -179,7 +179,7 @@ export const MintlyWordmark: React.FC<{
   return (
     <span
       className={`font-display font-extrabold tracking-tight leading-none whitespace-nowrap ${sizeClass} ${
-        tone === 'light' ? 'text-[#090B0E]' : 'text-[#F8FAFC]'
+        tone === 'light' ? 'text-[#0E2B2B]' : 'text-[#F4F7F4]'
       }`}
     >
       Mintly
@@ -225,8 +225,8 @@ export const MintlyAppIcon: React.FC<{
 }> = ({ concept = DEFAULT_LOGO_CONCEPT, size = 72, tone = 'dark' }) => {
   const bg =
     tone === 'light'
-      ? 'linear-gradient(145deg, #FFFFFF 0%, #ECFEFF 100%)'
-      : 'linear-gradient(145deg, #1A2230 0%, #090B0E 100%)';
+      ? 'linear-gradient(145deg, #FFFFFF 0%, #DDEFE3 100%)'
+      : 'linear-gradient(145deg, #14504D 0%, #072928 100%)';
 
   return (
     <div
@@ -264,15 +264,15 @@ export const MintlySplashMark: React.FC<{
   const isLight = tone === 'light';
   return (
     <div
-      className={`rounded-[28px] p-6 flex flex-col items-center justify-center text-center gap-3 relative overflow-hidden ${
+      className={`rounded-[24px] p-5 flex flex-col items-center justify-center text-center gap-3 relative overflow-hidden ${
         isLight
-          ? 'bg-gradient-to-b from-[#F1F5F9] to-[#E2E8F0] text-[#090B0E]'
-          : 'bg-gradient-to-b from-[#171C28] to-[#090B0E] text-white'
+          ? 'bg-gradient-to-b from-[#FFFFFF] to-[#DDEFE3] text-[#0E2B2B]'
+          : 'bg-gradient-to-b from-[#14504D] to-[#072928] text-white'
       }`}
       style={{
         boxShadow: isLight
-          ? '0 14px 30px -16px rgba(15,23,42,0.2)'
-          : '0 20px 40px -20px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.1)',
+          ? '0 14px 30px -16px rgba(14,43,43,0.16)'
+          : '0 20px 40px -20px rgba(7,41,40,0.65), inset 0 1px 0 rgba(255,255,255,0.12)',
       }}
     >
       <div
@@ -280,12 +280,12 @@ export const MintlySplashMark: React.FC<{
         className="absolute -top-12 w-36 h-36 rounded-full blur-2xl pointer-events-none"
         style={{ background: 'rgba(169, 214, 184, 0.28)' }}
       />
-      <MintlyAppIcon concept={concept} size={64} tone={tone} />
+      <MintlyAppIcon concept={concept} size={56} tone={tone} />
       <div>
-        <MintlyWordmark tone={tone} size="lg" />
+        <MintlyWordmark tone={tone} size="md" />
         <p
           className={`text-xs font-medium mt-1 ${
-            isLight ? 'text-slate-600' : 'text-[#A1B0C4]'
+            isLight ? 'text-[#6B7F7C]' : 'text-[#DDEFE3]'
           }`}
         >
           Your runway, sorted.

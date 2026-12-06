@@ -42,13 +42,13 @@ export const SlideToConfirm: React.FC<SlideToConfirmProps> = ({
     <div
       ref={trackRef}
       data-testid="slide-to-confirm"
-      className={`relative h-[58px] w-full rounded-full p-1.5 flex items-center select-none overflow-hidden transition-opacity bg-[#DDEFE3]/75 border border-[#0E2B2B]/10 ${
+      className={`relative h-[58px] w-full rounded-full p-1.5 flex items-center select-none overflow-hidden transition-opacity bg-[var(--sage-100)] border border-[var(--ink)]/12 ${
         disabled ? 'opacity-45 cursor-not-allowed' : ''
       }`}
     >
       <motion.span
         style={{ opacity: labelOpacity }}
-        className="absolute inset-0 flex items-center justify-center text-sm font-medium text-[#0E2B2B] pointer-events-none pl-8"
+        className="absolute inset-0 flex items-center justify-center text-sm font-medium text-[var(--ink)] pointer-events-none pl-8"
       >
         {label}
       </motion.span>

@@ -119,6 +119,15 @@ export function splitINRParts(
 }
 
 /**
+ * Rounds integer paise to nearest whole rupee in integer paise (e.g. 41070 -> 41100).
+ * Used for daily safe-to-spend and forecast displays across Home and Coach.
+ */
+export function roundRupeePaise(paise: number): number {
+  const safe = Number.isInteger(paise) ? paise : Math.round(paise);
+  return Math.round(safe / 100) * 100;
+}
+
+/**
  * Single currency (INR): preserves integer paise with zero FX multiplication.
  */
 export function convertMinorUnits(
@@ -239,6 +248,19 @@ export function diffUtcDays(fromDateIso: string, toDateIso: string): number {
   };
   const diffMs = parseIstMidnight(toDateIso) - parseIstMidnight(fromDateIso);
   return Math.max(0, Math.round(diffMs / 86_400_000));
+}
+
+/**
+ * Signed day difference (toDateIso - fromDateIso) in IST calendar days.
+ */
+export function daysBetweenIstDates(fromDateIso: string, toDateIso: string): number {
+  const parseIstMidnight = (iso: string): number => {
+    const dayPart = toIstDateKey(iso);
+    const [y, m, d] = dayPart.split('-').map(Number);
+    return Date.UTC(y, (m || 1) - 1, d || 1);
+  };
+  const diffMs = parseIstMidnight(toDateIso) - parseIstMidnight(fromDateIso);
+  return Math.round(diffMs / 86_400_000);
 }
 
 /**
@@ -715,6 +737,105 @@ export function computeWeeklySpendingSeries(params: {
 }
 
 /**
+ * Shared Activity inclusion rule: reversed and failed transactions never count
+ * toward totals, while posted and in-flight pending entries count consistently
+ * across the Activity hero, stat blocks, and day groups.
+ */
+export function isCountableActivityTransaction(tx: Transaction): boolean {
+  return tx.status !== 'reversed' && tx.status !== 'failed';
+}
+
+export interface MonthlyLedgerTotals {
+  monthKey: string;
+  totalSpentCents: number;
+  totalIncomeCents: number;
+  savedCents: number;
+  expenseCount: number;
+  incomeCount: number;
+}
+
+/**
+ * Single-source-of-truth monthly ledger totals for a given IST YYYY-MM month key.
+ * Matches the visible Activity list (excludes reversed/failed and savings transfers
+ * from expense totals).
+ */
+export function computeMonthlyLedgerTotals(
+  transactions: Transaction[],
+  monthKey: string
+): MonthlyLedgerTotals {
+  let totalSpentCents = 0;
+  let totalIncomeCents = 0;
+  let expenseCount = 0;
+  let incomeCount = 0;
+
+  for (const tx of transactions) {
+    if (!isCountableActivityTransaction(tx)) continue;
+    const txMonth = toIstDateKey(tx.occurredAtUtc).slice(0, 7);
+    if (txMonth !== monthKey) continue;
+
+    const amt = convertMinorUnits(tx.amountCents);
+    if (tx.type === 'expense' && tx.category !== 'savings') {
+      totalSpentCents += amt;
+      expenseCount += 1;
+    } else if (tx.type === 'income') {
+      totalIncomeCents += amt;
+      incomeCount += 1;
+    }
+  }
+
+  return {
+    monthKey,
+    totalSpentCents,
+    totalIncomeCents,
+    savedCents: Math.max(0, totalIncomeCents - totalSpentCents),
+    expenseCount,
+    incomeCount,
+  };
+}
+
+export interface MonthlySpendSanityCheck {
+  ok: boolean;
+  monthKey: string;
+  reportedSpentCents: number;
+  expectedSpentCents: number;
+  reportedIncomeCents: number;
+  expectedIncomeCents: number;
+  reportedSavedCents: number;
+  expectedSavedCents: number;
+  error: string | null;
+}
+
+/**
+ * Sanity check run on every load: verifies that the Activity hero ("spent so far")
+ * and monthly stat blocks strictly equal the sum of this month's visible expense
+ * and income transactions from the same store.
+ */
+export function verifyMonthlySpendSanity(
+  transactions: Transaction[],
+  report: MonthlyMoneyReport
+): MonthlySpendSanityCheck {
+  const expected = computeMonthlyLedgerTotals(transactions, report.monthKey);
+  const ok =
+    report.totalSpentCents === expected.totalSpentCents &&
+    report.totalIncomeCents === expected.totalIncomeCents &&
+    report.savedCents === expected.savedCents;
+
+  return {
+    ok,
+    monthKey: report.monthKey,
+    reportedSpentCents: report.totalSpentCents,
+    expectedSpentCents: expected.totalSpentCents,
+    reportedIncomeCents: report.totalIncomeCents,
+    expectedIncomeCents: expected.totalIncomeCents,
+    reportedSavedCents: report.savedCents,
+    expectedSavedCents: expected.savedCents,
+    error: ok
+      ? null
+      : `Monthly report mismatch for ${report.monthKey}: reported spent=${report.totalSpentCents}, expected=${expected.totalSpentCents}`,
+  };
+}
+
+/**
  * Computes monthly Money Report metrics comparing current IST month vs previous month.
  */
 export function computeMonthlyMoneyReport(
@@ -735,22 +856,22 @@ export function computeMonthlyMoneyReport(
   const dayTotals: Record<string, number> = {};
 
   for (const tx of state.transactions) {
-    if (tx.status !== 'posted') continue;
+    if (!isCountableActivityTransaction(tx)) continue;
     const dayIst = toIstDateKey(tx.occurredAtUtc);
     const txMonth = dayIst.slice(0, 7);
     const amt = convertMinorUnits(tx.amountCents);
 
     if (txMonth === monthKey) {
-      if (tx.type === 'expense') {
+      if (tx.type === 'expense' && tx.category !== 'savings') {
         totalSpentCents += amt;
-        if (tx.category !== 'income' && tx.category !== 'savings') {
+        if (tx.category !== 'income') {
           categoryTotals[tx.category] = (categoryTotals[tx.category] ?? 0) + amt;
         }
         dayTotals[dayIst] = (dayTotals[dayIst] ?? 0) + amt;
       } else if (tx.type === 'income') {
         totalIncomeCents += amt;
       }
-    } else if (txMonth === previousMonthKey && tx.type === 'expense') {
+    } else if (txMonth === previousMonthKey && tx.type === 'expense' && tx.category !== 'savings') {
       previousMonthSpentCents += amt;
     }
   }
@@ -795,33 +916,43 @@ export function computeMonthlyMoneyReport(
 export function computeContextualNudges(
   state: MintlyWorkspaceState,
   runway: AllowanceRunwaySummary,
-  nowUtcIso: string
+  nowUtcIso: string,
+  language: 'en' | 'hinglish' = state.profile.language ?? 'en'
 ): ContextualNudge[] {
   const istKey = toIstDateKey(nowUtcIso);
   const month = Number(istKey.slice(5, 7));
   const day = Number(istKey.slice(8, 10));
   const nudges: ContextualNudge[] = [];
-
-  if (runway.pace === 'caution' || runway.pace === 'over' || day >= 24) {
-    nudges.push({
-      id: 'nudge_month_end',
-      kind: 'month_end',
-      title: 'Month-end buffer check',
-      body: `${runway.daysRemaining} days until ${runway.nextAllowanceLabel}. Keeping daily spends under ${fmtINR(runway.dailySafeSpendCents)} keeps mess & recharge bills protected.`,
-      actionLabel: 'Review Budgets',
-    });
-  }
+  const isHinglish = language === 'hinglish';
+  const safeDailyRounded = fmtINR(roundRupeePaise(runway.dailySafeSpendCents));
 
   const semFee = state.recurring.find(
     (r) => r.active && /semester|fee/i.test(r.title)
   );
   if (semFee) {
+    const dueLabel = formatDateDDMMM(semFee.nextDueIso);
     nudges.push({
       id: 'nudge_sem_fee',
       kind: 'fee',
-      title: 'Semester fee due ahead',
-      body: `${semFee.title} (${fmtINR(semFee.amountCents)}) is due on ${formatDateDDMMM(semFee.nextDueIso)}.`,
-      actionLabel: 'Check Bills',
+      title: isHinglish
+        ? `${semFee.title} · ${dueLabel} ko due`
+        : `${semFee.title} due ${dueLabel}`,
+      body: isHinglish
+        ? `${fmtINR(semFee.amountCents)} — pehle se balance lock rakho.`
+        : `${fmtINR(semFee.amountCents)} — keep your balance locked ahead of it.`,
+      actionLabel: isHinglish ? 'Bills Dekho' : 'Check Bills',
+    });
+  }
+
+  if (runway.pace === 'caution' || runway.pace === 'over' || day >= 24) {
+    nudges.push({
+      id: 'nudge_month_end',
+      kind: 'month_end',
+      title: isHinglish ? 'Month-end buffer check' : 'Month-end buffer check',
+      body: isHinglish
+        ? `${runway.nextAllowanceLabel} tak ${runway.daysRemaining} din baaki hain. Daily kharch ${safeDailyRounded} ke andar rakhne se mess & recharge bills safe rahenge.`
+        : `${runway.daysRemaining} days until ${runway.nextAllowanceLabel}. Keeping daily spends under ${safeDailyRounded} keeps mess & recharge bills protected.`,
+      actionLabel: isHinglish ? 'Budgets Dekho' : 'Review Budgets',
     });
   }
 
@@ -829,9 +960,11 @@ export function computeContextualNudges(
     nudges.push({
       id: 'nudge_fest_exam',
       kind: 'exam',
-      title: 'End-sem prep week nudge',
-      body: 'Swapping 2 Swiggy late-night orders for hostel canteen chai frees ~₹450 for your Placement Prep Kit.',
-      actionLabel: 'Boost Vault',
+      title: isHinglish ? 'End-sem prep week nudge' : 'End-sem prep week nudge',
+      body: isHinglish
+        ? '2 late-night Swiggy orders ki jagah hostel canteen chai lene se ~₹450 seedha Placement Prep Kit mein bachega.'
+        : 'Swapping 2 Swiggy late-night orders for hostel canteen chai frees ~₹450 for your Placement Prep Kit.',
+      actionLabel: isHinglish ? 'Vault Boost' : 'Boost Vault',
     });
   }
 
@@ -839,53 +972,16 @@ export function computeContextualNudges(
     nudges.push({
       id: 'nudge_diwali',
       kind: 'diwali',
-      title: 'Festive & Diwali gifting',
-      body: 'Set aside small ₹200 drops in your Diwali & Gifts vault so festival sweets and train tickets stay stress-free.',
-      actionLabel: 'Open Vaults',
+      title: isHinglish ? 'Festive & Diwali gifting' : 'Festive & Diwali gifting',
+      body: isHinglish
+        ? 'Apne Diwali & Gifts vault mein chhote ₹200 drops daalte raho taaki sweets aur train tickets stress-free rahein.'
+        : 'Set aside small ₹200 drops in your Diwali & Gifts vault so festival sweets and train tickets stay stress-free.',
+      actionLabel: isHinglish ? 'Vaults Kholo' : 'Open Vaults',
     });
   }
 
   return nudges.slice(0, 3);
 }
-
-export interface MochiAccessorySpec {
-  id: string;
-  label: string;
-  hinglishLabel: string;
-  description: string;
-  costCoins: number;
-}
-
-export const MOCHI_ACCESSORIES: MochiAccessorySpec[] = [
-  {
-    id: 'mochi_specs',
-    label: 'Campus Specs',
-    hinglishLabel: 'Smart Chashma',
-    description: 'Signature round frames for late-night library grinds.',
-    costCoins: 80,
-  },
-  {
-    id: 'mochi_headphones',
-    label: 'Lo-Fi Headphones',
-    hinglishLabel: 'Lo-Fi Headphones',
-    description: 'Mint-teal studio cans for coding & focus sprints.',
-    costCoins: 120,
-  },
-  {
-    id: 'mochi_grad_cap',
-    label: 'B.Tech Grad Cap',
-    hinglishLabel: 'B.Tech Topi',
-    description: 'Convocation tassel unlocked by steady budget discipline.',
-    costCoins: 160,
-  },
-  {
-    id: 'mochi_diwali_crown',
-    label: 'Festive Diya Crown',
-    hinglishLabel: 'Festive Crown',
-    description: 'Golden marigold crown for Diwali & fest season savings.',
-    costCoins: 200,
-  },
-];
 
 /**
  * Generates a grounded INR snapshot payload for Mochi Coach (Gemini + offline fallback).
@@ -919,15 +1015,15 @@ export function buildCoachFinancialSnapshot(state: MintlyWorkspaceState, nowUtcI
     stayType: state.profile.stayType || 'hostel',
     currency: 'INR',
     language: state.profile.language,
-    totalBalanceFormatted: fmtINR(totalBalancePaise),
-    liquidBalanceFormatted: fmtINR(runway.liquidBalanceCents),
-    upcomingBillsFormatted: fmtINR(runway.upcomingBillsCents),
-    dailySafeSpendFormatted: fmtINR(runway.dailySafeSpendCents),
+    totalBalanceFormatted: fmtINR(roundRupeePaise(totalBalancePaise)),
+    liquidBalanceFormatted: fmtINR(roundRupeePaise(runway.liquidBalanceCents)),
+    upcomingBillsFormatted: fmtINR(roundRupeePaise(runway.upcomingBillsCents)),
+    dailySafeSpendFormatted: fmtINR(roundRupeePaise(runway.dailySafeSpendCents)),
     daysUntilAllowance: runway.daysRemaining,
     nextAllowanceDate: runway.nextAllowanceLabel,
     pace: runway.pace,
-    spentThisCycleFormatted: fmtINR(runway.spentThisCycleCents),
-    incomeThisCycleFormatted: fmtINR(runway.incomeThisCycleCents),
+    spentThisCycleFormatted: fmtINR(roundRupeePaise(runway.spentThisCycleCents)),
+    incomeThisCycleFormatted: fmtINR(roundRupeePaise(runway.incomeThisCycleCents)),
     roundUp: {
       enabled: Boolean(state.roundUp?.enabled),
       monthlySaved: fmtINR(state.roundUp?.monthlySavedCents ?? 0),
@@ -1170,12 +1266,25 @@ export function parseImportTextFallback(
     .map((l) => l.trim())
     .filter(Boolean);
 
+  const baseMs = new Date(nowUtcIso).getTime();
+  const safeBaseMs = Number.isNaN(baseMs) ? Date.now() : baseMs;
+  const staggerIso = (idx: number): string => {
+    if (idx === 0) return nowUtcIso;
+    // Spread multi-row batch imports across realistic earlier minutes of the same IST day
+    const offsetMins = idx * 47;
+    const candidate = new Date(safeBaseMs - offsetMins * 60_000).toISOString();
+    return toIstDateKey(candidate) === toIstDateKey(nowUtcIso)
+      ? candidate
+      : new Date(safeBaseMs + offsetMins * 60_000).toISOString();
+  };
+
   const results: ParsedSmsTransaction[] = [];
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
+    const rowIso = staggerIso(idx);
     // Try bank SMS first if it has bank/UPI cues
     if (/(?:rs\.?|inr|₹|debited|credited|vpa|upi|a\/c)/i.test(line)) {
-      const smsParsed = parseBankSmsFallback(line, nowUtcIso);
+      const smsParsed = parseBankSmsFallback(line, rowIso);
       if (smsParsed) {
         results.push(smsParsed);
         continue;
@@ -1202,7 +1311,7 @@ export function parseImportTextFallback(
               : suggestCategoryForMerchant(rawMerchant, type),
           paymentMode: 'upi',
           upiRef: `${431900000000 + ((cents + idx * 137) % 99999999)}`,
-          dateIso: nowUtcIso,
+          dateIso: rowIso,
           rawText: line,
         });
       }
@@ -1454,6 +1563,12 @@ export function validateWorkspaceInvariants(
     }
     return { circleId: circle.id, name: circle.name, netSumPaise };
   });
+
+  const monthlyReport = computeMonthlyMoneyReport(state, nowUtcIso);
+  const monthlySanity = verifyMonthlySpendSanity(state.transactions, monthlyReport);
+  if (!monthlySanity.ok && monthlySanity.error) {
+    errors.push(monthlySanity.error);
+  }
 
   return {
     ok: errors.length === 0,

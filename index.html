@@ -10,21 +10,161 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#E8F1EB" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%230B3B3A'/%3E%3Cpath d='M7 26C6.5 14.5 13.5 6.5 28.5 6C29.5 19.5 22.5 28.5 9.5 29C8.2 29 7.1 27.6 7 26Z' fill='%23A9D6B8'/%3E%3Ccircle cx='21.5' cy='21.5' r='9.5' fill='%23FFFFFF'/%3E%3Cpath d='M19 21.5L21.5 18.8L24 21.5L21.5 24.2Z' fill='%230B3B3A'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/png" href="/assets/mochi/mochi-master.png" />
+    <link rel="apple-touch-icon" href="/assets/mochi/mochi-master.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <style>
+      #mintly-boot-shell {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
+        background: linear-gradient(180deg, #F9FBFA 0%, #E2EFE6 52%, #ECE8D0 100%);
+        color: #0E2B2B;
+      }
+      html.dark #mintly-boot-shell {
+        background: linear-gradient(180deg, #071211 0%, #0B1B1A 52%, #0F201D 100%);
+        color: #E8F2ED;
+      }
+      .mintly-boot-card {
+        width: 100%;
+        max-width: 360px;
+        border-radius: 24px;
+        padding: 24px;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(14, 43, 43, 0.08);
+        box-shadow: 0 16px 38px -20px rgba(14, 43, 43, 0.14);
+        text-align: center;
+      }
+      html.dark .mintly-boot-card {
+        background: #122120;
+        border-color: rgba(232, 242, 237, 0.12);
+      }
+      .mintly-boot-pill {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        background: #DDEFE3;
+        color: #0B3B3A;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      html.dark .mintly-boot-pill {
+        background: rgba(147, 202, 159, 0.18);
+        color: #A9D6B8;
+      }
+      .mintly-boot-btn {
+        margin-top: 16px;
+        width: 100%;
+        min-height: 44px;
+        border: none;
+        border-radius: 9999px;
+        background: #0B3B3A;
+        color: #FFFFFF;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .mintly-boot-btn-secondary {
+        margin-top: 8px;
+        width: 100%;
+        min-height: 42px;
+        border: 1px solid rgba(14, 43, 43, 0.14);
+        border-radius: 9999px;
+        background: transparent;
+        color: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      html.dark .mintly-boot-btn-secondary {
+        border-color: rgba(232, 242, 237, 0.16);
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('mintly_theme_v1');
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (mode === 'dark' || (mode === 'system' && sysDark)) {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0B1B1A');
+          }
+        } catch (e) {}
+
+        var RETRY_KEY = 'mintly_boot_retry_ts';
+        function showBootFallback(reason) {
+          if (window.__MINTLY_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          var card = root.querySelector('.mintly-boot-card');
+          if (!card) return;
+          card.innerHTML =
+            '<span class="mintly-boot-pill">Mintly Recovery</span>' +
+            '<h1 style="margin:14px 0 6px;font-size:20px;font-weight:600;">App updated or paused</h1>' +
+            '<p style="margin:0;font-size:13px;opacity:0.78;line-height:1.5;">' +
+            (reason || 'A fresh build was published or the preview proxy paused briefly. Reload to load the latest bundle.') +
+            '</p>' +
+            '<button type="button" class="mintly-boot-btn" onclick="(function(){var u=new URL(window.location.href);u.searchParams.set(\'_r\',String(Date.now()));window.location.replace(u.toString());})()">Reload Latest Version</button>' +
+            '<button type="button" class="mintly-boot-btn-secondary" onclick="(function(){try{sessionStorage.clear();}catch(e){}window.location.reload();})()">Clear Session &amp; Retry</button>';
+        }
+
+        function tryAutoReloadOnce(reason) {
+          if (window.__MINTLY_MOUNTED__) return;
+          try {
+            var now = Date.now();
+            var last = Number(sessionStorage.getItem(RETRY_KEY) || '0');
+            if (!last || now - last > 15000) {
+              sessionStorage.setItem(RETRY_KEY, String(now));
+              var u = new URL(window.location.href);
+              u.searchParams.set('_r', String(now));
+              window.location.replace(u.toString());
+              return;
+            }
+          } catch (e) {}
+          showBootFallback(reason);
+        }
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            if (window.__MINTLY_MOUNTED__) return;
+            var target = ev && ev.target;
+            if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+              tryAutoReloadOnce('A script or stylesheet chunk failed to load after an app update.');
+            }
+          },
+          true
+        );
+
+        window.setTimeout(function () {
+          if (!window.__MINTLY_MOUNTED__) {
+            showBootFallback('Mintly took longer than expected to start. Tap below to refresh the bundle.');
+          }
+        }, 8000);
+      })();
+    </script>
   </head>
-  <body class="bg-[#F4F7F4] text-[#0E2B2B] antialiased selection:bg-[#A9D6B8] selection:text-[#0E2B2B]">
-    <div id="root"></div>
+  <body class="bg-[var(--surface-subtle)] text-[var(--ink)] antialiased selection:bg-[#A9D6B8] selection:text-[#0E2B2B]">
+    <div id="root">
+      <div id="mintly-boot-shell" aria-live="polite">
+        <div class="mintly-boot-card">
+          <span class="mintly-boot-pill">Mintly</span>
+          <h1 style="margin: 14px 0 6px; font-size: 20px; font-weight: 600;">Loading your workspace</h1>
+          <p style="margin: 0; font-size: 13px; opacity: 0.72;">Preparing your INR runway &amp; vaults…</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

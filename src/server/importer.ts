@@ -158,6 +158,13 @@ Return an array of transactions. Rules:
             : `${431900000000 + ((amountCents + idx * 137) % 99999999)}`;
           const paidToUpiId = row.paidToUpiId?.includes('@') ? row.paidToUpiId.trim().toLowerCase() : undefined;
 
+          const baseMs = new Date(nowUtcIso).getTime();
+          const safeBaseMs = Number.isNaN(baseMs) ? Date.now() : baseMs;
+          const rowIso =
+            idx === 0
+              ? nowUtcIso
+              : new Date(safeBaseMs - idx * 47 * 60_000).toISOString();
+
           transactions.push({
             id: `tx_imp_${Date.now()}_${idx}`,
             ownerId,
@@ -172,10 +179,10 @@ Return an array of transactions. Rules:
             paymentMode,
             upiRef,
             paidToUpiId,
-            occurredAtUtc: nowUtcIso,
+            occurredAtUtc: rowIso,
             idempotencyKey: row.upiRef
               ? `sms_ref_${upiRef}_${amountCents}`
-              : `imp_${merchant.toLowerCase().replace(/[^a-z0-9]/g, '')}_${amountCents}_${nowUtcIso.slice(0, 10)}`,
+              : `imp_${merchant.toLowerCase().replace(/[^a-z0-9]/g, '')}_${amountCents}_${rowIso.slice(0, 10)}`,
           });
         });
 

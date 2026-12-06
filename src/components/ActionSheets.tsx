@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -13,6 +13,14 @@ import {
   SlidersHorizontal,
   Check,
   Sparkles,
+  Sun,
+  Moon,
+  Monitor,
+  Lock,
+  ChevronRight,
+  CalendarClock,
+  FlaskConical,
+  Compass,
 } from 'lucide-react';
 import type {
   BudgetStatus,
@@ -28,21 +36,45 @@ import type {
 } from '../shared/types';
 import type { TranslationBundle } from '../shared/i18n';
 import {
-  MOCHI_ACCESSORIES,
   SAMPLE_INDIAN_BANK_SMS,
   computeSplitShares,
   fmtINR,
   parseAmountToCents,
+  toIstDateKey,
 } from '../shared/finance';
 import { SPRING_BOUNCY, triggerHaptic } from '../shared/motion';
 import type { CardControlState } from './CardCarousel';
-import { TransactionBottomSheet } from './TransactionBottomSheet';
-import { MochiMascot } from './brand/MochiMascot';
+import {
+  TransactionBottomSheet,
+  type TransactionSheetPrefill,
+} from './TransactionBottomSheet';
+import { AppLockSetupSheet } from './AppLockSetupSheet';
+import { isAppLockActive, type AppLockConfig } from '../lib/appLock';
+import { Mochi } from './brand/Mochi';
+import { MOCHI_ORB_THEMES } from './brand/mochiLogic';
+import { RequestMoneySheet, IncomingRequestSheet } from './RequestMoneySheet';
+import { MyQrSheet, type MyQrPrefill } from './MyQrSheet';
+import { StatementExportSheet } from './StatementExportSheet';
+import {
+  computeNextMonthlyDueIso,
+  getEffectiveBillDayOfMonth,
+} from '../lib/autopay';
+import type { IncomingMoneyRequestPayload } from '../lib/notifications';
+import { validatePositiveAmountInline } from '../lib/offlineQueue';
+import { CreateCircleSheet } from './CreateCircleSheet';
+import type { CreateCirclePayload } from '../lib/circles';
+
+export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type ActiveSheet =
   | { kind: 'none' }
-  | { kind: 'transaction'; defaultType: 'expense' | 'income' }
+  | {
+      kind: 'transaction';
+      defaultType: 'expense' | 'income';
+      prefill?: TransactionSheetPrefill;
+    }
   | { kind: 'vault'; vaultId: string }
+  | { kind: 'create_circle' }
   | {
       kind: 'split';
       circleId: string;
@@ -54,10 +86,16 @@ export type ActiveSheet =
       circleId: string;
       transfer: CircleDebtTransfer;
     }
+  | { kind: 'request' }
+  | { kind: 'my_qr'; prefill?: MyQrPrefill }
+  | { kind: 'incoming_request'; request: IncomingMoneyRequestPayload }
+  | { kind: 'export' }
+  | { kind: 'bills' }
   | { kind: 'import' }
   | { kind: 'rewards' }
   | { kind: 'report' }
-  | { kind: 'settings' };
+  | { kind: 'settings' }
+  | { kind: 'applock' };
 
 interface ActionSheetsProps {
   sheet: ActiveSheet;
@@ -68,6 +106,8 @@ interface ActionSheetsProps {
   t: TranslationBundle;
   authUserEmail: string | null;
   cloudBusy: boolean;
+  themeMode: ThemeMode;
+  onChangeTheme: (mode: ThemeMode) => void;
   onClose: () => void;
   onAddTransaction: (payload: {
     type: 'expense' | 'income';
@@ -79,8 +119,12 @@ interface ActionSheetsProps {
     paymentMode?: PaymentMode;
     paidToUpiId?: string;
     incomeSource?: IncomeSource;
+    fromScanOrRequest?: boolean;
+    requestId?: string;
   }) => void;
   onContributeVault: (vaultId: string, amountCents: number, note: string) => void;
+  onClearVault?: (vaultId: string) => void;
+  onCreateCircle: (payload: CreateCirclePayload) => void;
   onAddCircleSplit: (payload: {
     circleId: string;
     title: string;
@@ -101,74 +145,122 @@ interface ActionSheetsProps {
   onImportBatch: (rawLines: string) => Promise<{
     addedCount: number;
     duplicateCount: number;
+    verifiedPendingCount?: number;
     parserUsed?: string;
   }>;
+  onUpsertPendingIncoming: (payload: {
+    txId: string;
+    amountCents: number;
+    merchant: string;
+    note?: string;
+    paidToUpiId?: string;
+  }) => void;
+  onConfirmIncomingPayment: (payload: {
+    txId: string;
+    amountCents: number;
+    merchant: string;
+    note?: string;
+    paidToUpiId?: string;
+  }) => void;
   onUpdateSettings: (patch: {
     language?: LanguageCode;
     currency?: CurrencyCode;
     allowanceAmountCents?: number;
     nextAllowanceIso?: string;
   }) => void;
+  onUpdateRecurringRule: (
+    ruleId: string,
+    patch: {
+      amountCents?: number;
+      dayOfMonth?: number;
+      autopayEnabled?: boolean;
+      nextDueIso?: string;
+    }
+  ) => void;
+  onPayIncomingRequest: (request: IncomingMoneyRequestPayload) => void;
+  onDeclineIncomingRequest: (requestId: string) => void;
+  onSimulateIncomingRequest: () => void;
+  onSimulateAutopayCheck: () => void;
+  onNotifyToast?: (msg: string) => void;
   onUnlockReward: (itemId: string, costCoins: number, equip?: boolean) => void;
   onOpenSheet: (sheet: ActiveSheet) => void;
   onOpenOnboarding: () => void;
   onGoogleSignIn: () => void;
   onGoogleSignOut: () => void;
+  appLockConfig: AppLockConfig;
+  onSaveAppLockConfig: (next: AppLockConfig) => void;
+  onLockNow: () => void;
   onResetWorkspace: () => void;
+  onSwitchToDemo: () => void;
+  onStartOverFresh: () => void;
   onOpenStyleGuide?: () => void;
   onOpenBrandStudio?: () => void;
+  onOpenFullScanner?: () => void;
 }
 
 const SheetFrame: React.FC<{
   title: string;
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ title, onClose, children }) => (
-  <motion.div
-    initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }}
-    exit={{ opacity: 0 }}
-    className="fixed inset-0 z-50 bg-[#0E2B2B]/35 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
-    onClick={onClose}
-  >
+}> = ({ title, onClose, children }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
     <motion.div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      initial={{ y: '100%', opacity: 0.7 }}
-      animate={{ y: 0, opacity: 1 }}
-      exit={{ y: '100%', opacity: 0.5 }}
-      transition={SPRING_BOUNCY}
-      drag="y"
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={{ top: 0.04, bottom: 0.45 }}
-      onDragEnd={(_, info) => {
-        if (info.offset.y > 110 || info.velocity.y > 500) {
-          triggerHaptic(10);
-          onClose();
-        }
-      }}
-      onClick={(e) => e.stopPropagation()}
-      className="w-full sm:max-w-[430px] rounded-t-[32px] sm:rounded-[32px] bg-[#F8FAF8] border border-white shadow-[0_-18px_50px_rgba(14,43,43,0.18)] px-5 pt-3 pb-6 max-h-[88vh] overflow-y-auto text-[#0E2B2B]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 bg-[#0E2B2B]/35 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
     >
-      <div className="w-12 h-1.5 bg-[#0E2B2B]/15 rounded-full mx-auto mb-3 cursor-grab active:cursor-grabbing" />
-      <div className="flex items-center justify-between gap-3 mb-5">
-        <h2 className="font-display text-xl font-medium tracking-[-0.02em] text-[#0E2B2B]">
-          {title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close modal"
-          className="min-h-[44px] min-w-[44px] rounded-full bg-[#0E2B2B]/[0.06] hover:bg-[#0E2B2B]/[0.12] flex items-center justify-center text-[#0E2B2B] cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      {children}
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        initial={{ y: '100%', opacity: 0.7 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: '100%', opacity: 0.5 }}
+        transition={SPRING_BOUNCY}
+        drag="y"
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0.04, bottom: 0.45 }}
+        onDragEnd={(_, info) => {
+          if (info.offset.y > 110 || info.velocity.y > 500) {
+            triggerHaptic(10);
+            onClose();
+          }
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-[430px] rounded-t-[32px] sm:rounded-[32px] bg-[var(--surface-sheet)] border border-[var(--white-border)] shadow-[0_-18px_50px_rgba(14,43,43,0.18)] px-5 pt-3 pb-6 max-h-[88vh] overflow-y-auto text-[var(--ink)]"
+      >
+        <div className="w-12 h-1.5 bg-[var(--ink)]/15 rounded-full mx-auto mb-3 cursor-grab active:cursor-grabbing" />
+        <div className="flex items-center justify-between gap-3 mb-5">
+          <h2 className="font-display text-xl font-medium tracking-[-0.02em] text-[var(--ink)]">
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--ink)]/[0.08] hover:bg-[var(--ink)]/[0.14] flex items-center justify-center text-[var(--ink)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {children}
+      </motion.div>
     </motion.div>
-  </motion.div>
-);
+  );
+};
 
 export const ActionSheets: React.FC<ActionSheetsProps> = ({
   sheet,
@@ -179,32 +271,56 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
   t,
   authUserEmail,
   cloudBusy,
+  themeMode,
+  onChangeTheme,
   onClose,
   onAddTransaction,
   onContributeVault,
+  onClearVault,
+  onCreateCircle,
   onAddCircleSplit,
   onConfirmCircleSettle,
   onImportBatch,
+  onUpsertPendingIncoming,
+  onConfirmIncomingPayment,
   onUpdateSettings,
+  onUpdateRecurringRule,
+  onPayIncomingRequest,
+  onDeclineIncomingRequest,
+  onSimulateIncomingRequest,
+  onSimulateAutopayCheck,
+  onNotifyToast,
   onUnlockReward,
   onOpenSheet,
   onOpenOnboarding,
   onGoogleSignIn,
   onGoogleSignOut,
+  appLockConfig,
+  onSaveAppLockConfig,
+  onLockNow,
   onResetWorkspace,
+  onSwitchToDemo,
+  onStartOverFresh,
   onOpenStyleGuide,
   onOpenBrandStudio,
+  onOpenFullScanner,
 }) => {
+  const isHinglish = workspace.profile.language === 'hinglish';
+  const requesterUpi =
+    workspace.accounts.find((a) => a.upiId)?.upiId || 'maya.lin@okbank';
+
   return (
     <AnimatePresence>
       {sheet.kind === 'transaction' && (
         <TransactionBottomSheet
-          key={`tx-${sheet.defaultType}`}
+          key={`tx-${sheet.defaultType}-${sheet.prefill?.txnRef || sheet.prefill?.requestId || sheet.prefill?.merchant || 'manual'}`}
           defaultType={sheet.defaultType}
+          prefill={sheet.prefill}
           workspace={workspace}
           cardControls={cardControls}
           t={t}
           onClose={onClose}
+          onOpenFullScanner={onOpenFullScanner}
           onSubmit={onAddTransaction}
         />
       )}
@@ -217,6 +333,16 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
           t={t}
           onClose={onClose}
           onSubmit={onContributeVault}
+          onClearVault={onClearVault}
+        />
+      )}
+
+      {sheet.kind === 'create_circle' && (
+        <CreateCircleSheet
+          key="create-circle-sheet"
+          workspace={workspace}
+          onClose={onClose}
+          onSubmit={onCreateCircle}
         />
       )}
 
@@ -229,6 +355,7 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
           workspace={workspace}
           t={t}
           onClose={onClose}
+          onOpenCreateCircle={() => onOpenSheet({ kind: 'create_circle' })}
           onSubmit={onAddCircleSplit}
         />
       )}
@@ -241,6 +368,83 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
           workspace={workspace}
           onClose={onClose}
           onConfirm={onConfirmCircleSettle}
+        />
+      )}
+
+      {sheet.kind === 'request' && (
+        <SheetFrame
+          key="request-money-sheet"
+          title={isHinglish ? 'Request Money (UPI)' : 'Request Money'}
+          onClose={onClose}
+        >
+          <RequestMoneySheet
+            circles={workspace.circles}
+            requesterName={workspace.profile.displayName}
+            requesterUpiId={requesterUpi}
+            language={workspace.profile.language}
+            onClose={onClose}
+            onCreatedNotice={onNotifyToast}
+            onOpenMyQr={(prefill) => onOpenSheet({ kind: 'my_qr', prefill })}
+          />
+        </SheetFrame>
+      )}
+
+      {sheet.kind === 'my_qr' && (
+        <MyQrSheet
+          key={`my-qr-${sheet.prefill?.payerName || 'self'}-${sheet.prefill?.amountCents || 0}`}
+          displayName={workspace.profile.displayName}
+          vpa={requesterUpi}
+          language={workspace.profile.language}
+          prefill={sheet.prefill}
+          onClose={onClose}
+          onUpsertPendingIncoming={onUpsertPendingIncoming}
+          onMarkReceived={onConfirmIncomingPayment}
+          onNotifyToast={onNotifyToast}
+        />
+      )}
+
+      {sheet.kind === 'incoming_request' && (
+        <SheetFrame
+          key={`incoming-req-${sheet.request.requestId}`}
+          title={isHinglish ? 'Incoming Money Request' : 'Incoming Money Request'}
+          onClose={onClose}
+        >
+          <IncomingRequestSheet
+            request={sheet.request}
+            language={workspace.profile.language}
+            onPay={onPayIncomingRequest}
+            onDecline={onDeclineIncomingRequest}
+            onClose={onClose}
+          />
+        </SheetFrame>
+      )}
+
+      {sheet.kind === 'export' && (
+        <SheetFrame
+          key="export-statement-sheet"
+          title={isHinglish ? 'Statement Export' : 'Export Statement'}
+          onClose={onClose}
+        >
+          <StatementExportSheet
+            transactions={workspace.transactions}
+            accounts={workspace.accounts}
+            profile={workspace.profile}
+            categoryLabels={t.categories}
+            language={workspace.profile.language}
+            onClose={onClose}
+            onExportSuccess={onNotifyToast}
+          />
+        </SheetFrame>
+      )}
+
+      {sheet.kind === 'bills' && (
+        <FixedBillsSheet
+          key="fixed-bills-sheet"
+          workspace={workspace}
+          t={t}
+          onClose={onClose}
+          onUpdateRecurringRule={onUpdateRecurringRule}
+          onSimulateAutopayCheck={onSimulateAutopayCheck}
         />
       )}
 
@@ -275,10 +479,17 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
           t={t}
           authUserEmail={authUserEmail}
           cloudBusy={cloudBusy}
+          themeMode={themeMode}
+          appLockConfig={appLockConfig}
+          onChangeTheme={onChangeTheme}
           onClose={onClose}
           onUpdateSettings={onUpdateSettings}
           onOpenRewards={() => onOpenSheet({ kind: 'rewards' })}
           onOpenReport={() => onOpenSheet({ kind: 'report' })}
+          onOpenBills={() => onOpenSheet({ kind: 'bills' })}
+          onOpenAppLock={() => onOpenSheet({ kind: 'applock' })}
+          onSimulateIncomingRequest={onSimulateIncomingRequest}
+          onSimulateAutopayCheck={onSimulateAutopayCheck}
           onOpenOnboarding={() => {
             onClose();
             onOpenOnboarding();
@@ -286,8 +497,23 @@ export const ActionSheets: React.FC<ActionSheetsProps> = ({
           onGoogleSignIn={onGoogleSignIn}
           onGoogleSignOut={onGoogleSignOut}
           onResetWorkspace={onResetWorkspace}
+          onSwitchToDemo={onSwitchToDemo}
+          onStartOverFresh={onStartOverFresh}
           onOpenStyleGuide={onOpenStyleGuide}
           onOpenBrandStudio={onOpenBrandStudio}
+        />
+      )}
+
+      {sheet.kind === 'applock' && (
+        <AppLockSetupSheet
+          key="applock-sheet"
+          open
+          config={appLockConfig}
+          displayName={workspace.profile.displayName}
+          language={workspace.profile.language}
+          onSaveConfig={onSaveAppLockConfig}
+          onLockNow={onLockNow}
+          onClose={onClose}
         />
       )}
     </AnimatePresence>
@@ -300,13 +526,27 @@ const VaultSheet: React.FC<{
   t: TranslationBundle;
   onClose: () => void;
   onSubmit: ActionSheetsProps['onContributeVault'];
-}> = ({ vaultId, workspace, t, onClose, onSubmit }) => {
+  onClearVault?: (vaultId: string) => void;
+}> = ({ vaultId, workspace, t, onClose, onSubmit, onClearVault }) => {
   const [selectedVaultId, setSelectedVaultId] = useState(
     vaultId || workspace.vaults[0]?.id || ''
   );
   const [amountRaw, setAmountRaw] = useState('500');
   const [note, setNote] = useState('Manual vault drop');
   const [error, setError] = useState<string | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      amountInputRef.current?.focus();
+      amountInputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const selectedVault = workspace.vaults.find((v) => v.id === selectedVaultId);
+  const isHi = workspace.profile.language === 'hinglish';
+  const amountValidation = validatePositiveAmountInline(amountRaw, { isHinglish: isHi });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -323,11 +563,11 @@ const VaultSheet: React.FC<{
     <SheetFrame title={t.plans.contribute} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[#6B7F7C]">Target Vault</span>
+          <span className="text-xs font-medium text-[var(--muted)]">Target Vault</span>
           <select
             value={selectedVaultId}
             onChange={(e) => setSelectedVaultId(e.target.value)}
-            className="w-full min-h-[46px] px-3 rounded-2xl bg-white border border-[#0E2B2B]/12 text-sm text-[#0E2B2B]"
+            className="w-full min-h-[46px] px-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-sm text-[var(--ink)]"
           >
             {workspace.vaults.map((v) => (
               <option key={v.id} value={v.id}>
@@ -338,14 +578,24 @@ const VaultSheet: React.FC<{
         </label>
 
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[#6B7F7C]">Deposit Amount (₹)</span>
+          <span className="text-xs font-medium text-[var(--muted)]">Deposit Amount (₹)</span>
           <input
+            ref={amountInputRef}
             type="text"
             inputMode="decimal"
+            enterKeyHint="done"
             value={amountRaw}
-            onChange={(e) => setAmountRaw(e.target.value)}
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#0E2B2B]/12 font-mono text-lg text-[#0E2B2B]"
+            onChange={(e) => {
+              setAmountRaw(e.target.value);
+              setError(null);
+            }}
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 font-mono text-lg text-[var(--ink)]"
           />
+          {amountValidation.message && (
+            <p className="text-[11px] text-[var(--coral-ink)]" role="alert">
+              {amountValidation.message}
+            </p>
+          )}
         </label>
 
         <div className="flex gap-2">
@@ -353,8 +603,11 @@ const VaultSheet: React.FC<{
             <button
               key={preset}
               type="button"
-              onClick={() => setAmountRaw(preset)}
-              className="flex-1 min-h-[40px] rounded-full bg-white border border-[#0E2B2B]/10 hover:bg-[#DDEFE3]/50 font-mono text-xs text-[#0E2B2B] cursor-pointer"
+              onClick={() => {
+                setAmountRaw(preset);
+                setError(null);
+              }}
+              className="flex-1 min-h-[40px] rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 hover:bg-[var(--sage-100)]/50 font-mono text-xs text-[var(--ink)] cursor-pointer"
             >
               +₹{preset}
             </button>
@@ -362,27 +615,46 @@ const VaultSheet: React.FC<{
         </div>
 
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[#6B7F7C]">Note</span>
+          <span className="text-xs font-medium text-[var(--muted)]">Note</span>
           <input
             type="text"
+            enterKeyHint="done"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white border border-[#0E2B2B]/12 text-sm text-[#0E2B2B]"
+            className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-sm text-[var(--ink)]"
           />
         </label>
 
         {error && (
-          <p className="text-xs text-[#E26D5C]" role="alert">
+          <p className="text-xs text-[var(--coral-ink)]" role="alert">
             {error}
           </p>
         )}
 
         <button
           type="submit"
-          className="w-full min-h-[48px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] text-white font-medium text-sm cursor-pointer"
+          disabled={!amountValidation.valid}
+          className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] disabled:opacity-45 disabled:cursor-not-allowed text-white font-medium text-sm cursor-pointer"
         >
           Confirm Boost
         </button>
+
+        {onClearVault && selectedVault && selectedVault.savedCents > 0 && (
+          <button
+            type="button"
+            data-testid="vault-clear-savings-btn"
+            onClick={() => {
+              triggerHaptic(10);
+              onClearVault(selectedVault.id);
+              onClose();
+            }}
+            className="w-full min-h-[40px] rounded-full bg-transparent hover:bg-[var(--coral-tint)] text-xs font-medium text-[var(--muted)] hover:text-[var(--coral-ink)] cursor-pointer transition-colors"
+          >
+            {isHi
+              ? `Vault khali karo (${fmtINR(selectedVault.savedCents)} wapas account mein)`
+              : `Clear vault (return ${fmtINR(selectedVault.savedCents)} to account)`}
+          </button>
+        )}
       </form>
     </SheetFrame>
   );
@@ -402,6 +674,7 @@ const SplitSheet: React.FC<{
   workspace: MintlyWorkspaceState;
   t: TranslationBundle;
   onClose: () => void;
+  onOpenCreateCircle: () => void;
   onSubmit: ActionSheetsProps['onAddCircleSplit'];
 }> = ({
   circleId,
@@ -410,6 +683,7 @@ const SplitSheet: React.FC<{
   workspace,
   t,
   onClose,
+  onOpenCreateCircle,
   onSubmit,
 }) => {
   const [selectedCircleId, setSelectedCircleId] = useState(
@@ -434,8 +708,29 @@ const SplitSheet: React.FC<{
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [rawMemberInputs, setRawMemberInputs] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      if (prefillTitle && !prefillAmountCents) {
+        amountInputRef.current?.focus();
+      } else {
+        titleInputRef.current?.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [prefillTitle, prefillAmountCents]);
 
   const amountCents = parseAmountToCents(amountRaw) ?? 0;
+  const amountValidation = validatePositiveAmountInline(amountRaw, {
+    isHinglish: workspace.profile.language === 'hinglish',
+  });
+  const canSubmitSplit =
+    Boolean(title.trim()) &&
+    amountValidation.valid &&
+    amountCents > 0 &&
+    splitBetweenIds.length > 0;
 
   const initInputsForMode = (mode: SplitMode, members: string[], totalCents: number) => {
     const next: Record<string, string> = {};
@@ -481,13 +776,16 @@ const SplitSheet: React.FC<{
   };
 
   const handleToggleMember = (memberId: string) => {
-    setSplitBetweenIds((prev) => {
-      if (prev.includes(memberId)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((id) => id !== memberId);
-      }
-      return [...prev, memberId];
-    });
+    const nextIds = splitBetweenIds.includes(memberId)
+      ? splitBetweenIds.length <= 1
+        ? splitBetweenIds
+        : splitBetweenIds.filter((id) => id !== memberId)
+      : [...splitBetweenIds, memberId];
+
+    setSplitBetweenIds(nextIds);
+    if (splitMode !== 'equal') {
+      initInputsForMode(splitMode, nextIds, amountCents);
+    }
     setError(null);
   };
 
@@ -590,15 +888,36 @@ const SplitSheet: React.FC<{
           ? 'Save Percent Split'
           : 'Save Shares Split';
 
+  if (!circle) {
+    return (
+      <SheetFrame title={t.circles.addSplit} onClose={onClose}>
+        <div className="space-y-4 py-2 text-center">
+          <p className="text-sm text-[var(--muted)]">
+            {workspace.profile.language === 'hinglish'
+              ? 'Split add karne se pehle ek circle banao.'
+              : 'Create a circle first before adding a shared split.'}
+          </p>
+          <button
+            type="button"
+            onClick={onOpenCreateCircle}
+            className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white font-medium text-sm cursor-pointer"
+          >
+            {workspace.profile.language === 'hinglish' ? '+ Circle Banao' : '+ Create a Circle'}
+          </button>
+        </div>
+      </SheetFrame>
+    );
+  }
+
   return (
     <SheetFrame title={t.circles.addSplit} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[#6B7F7C]">Circle</span>
+          <span className="text-xs font-medium text-[var(--muted)]">Circle</span>
           <select
             value={selectedCircleId}
             onChange={(e) => handleSelectCircle(e.target.value)}
-            className="w-full min-h-[46px] px-3 rounded-2xl bg-white border border-[#0E2B2B]/12 text-sm text-[#0E2B2B]"
+            className="w-full min-h-[46px] px-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-sm text-[var(--ink)]"
           >
             {workspace.circles.map((c) => (
               <option key={c.id} value={c.id}>
@@ -609,42 +928,51 @@ const SplitSheet: React.FC<{
         </label>
 
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-[#6B7F7C]">What was split?</span>
+          <span className="text-xs font-medium text-[var(--muted)]">What was split?</span>
           <input
+            ref={titleInputRef}
             type="text"
+            enterKeyHint="next"
             value={title}
             onChange={(e) => {
               setTitle(e.target.value);
               setError(null);
             }}
             placeholder="Swiggy midnight biryani"
-            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#0E2B2B]/12 text-sm text-[#0E2B2B]"
+            className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]"
           />
         </label>
 
         <div className="grid grid-cols-2 gap-3">
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#6B7F7C]">Total Amount (₹)</span>
+            <span className="text-xs font-medium text-[var(--muted)]">Total Amount (₹)</span>
             <input
+              ref={amountInputRef}
               type="text"
               inputMode="decimal"
+              enterKeyHint="done"
               value={amountRaw}
               onChange={(e) => {
                 setAmountRaw(e.target.value);
                 setError(null);
               }}
               placeholder="480"
-              className="w-full min-h-[46px] px-3.5 rounded-2xl bg-white border border-[#0E2B2B]/12 font-mono text-lg text-[#0E2B2B]"
+              className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 font-mono text-lg text-[var(--ink)] placeholder:text-[var(--muted)]"
             />
+            {amountValidation.message && (
+              <p className="text-[11px] text-[var(--coral-ink)]" role="alert">
+                {amountValidation.message}
+              </p>
+            )}
           </label>
 
           {circle && (
             <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[#6B7F7C]">Paid By</span>
+              <span className="text-xs font-medium text-[var(--muted)]">Paid By</span>
               <select
                 value={paidBy}
                 onChange={(e) => setPaidBy(e.target.value)}
-                className="w-full min-h-[46px] px-3 rounded-2xl bg-white border border-[#0E2B2B]/12 text-sm text-[#0E2B2B]"
+                className="w-full min-h-[46px] px-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-sm text-[var(--ink)]"
               >
                 {circle.members.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -659,7 +987,7 @@ const SplitSheet: React.FC<{
         {/* Split Between Member Chips */}
         {circle && (
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-[#6B7F7C]">Split Between</span>
+            <span className="text-xs font-medium text-[var(--muted)]">Split Between</span>
             <div className="flex flex-wrap gap-1.5">
               {circle.members.map((m) => {
                 const included = splitBetweenIds.includes(m.id);
@@ -671,8 +999,8 @@ const SplitSheet: React.FC<{
                     onClick={() => handleToggleMember(m.id)}
                     className={`min-h-[34px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                       included
-                        ? 'bg-[#0B3B3A] text-white'
-                        : 'bg-white border border-[#0E2B2B]/12 text-[#6B7F7C]'
+                        ? 'bg-[var(--teal-900)] text-white'
+                        : 'bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-[var(--muted)]'
                     }`}
                   >
                     {m.name}
@@ -685,11 +1013,26 @@ const SplitSheet: React.FC<{
 
         {/* Split Mode Tabs */}
         <div className="space-y-2">
-          <span className="text-xs font-medium text-[#6B7F7C]">Split Mode</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--muted)]">Split Mode</span>
+            {splitMode !== 'equal' && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(6);
+                  initInputsForMode(splitMode, splitBetweenIds, amountCents);
+                  setError(null);
+                }}
+                className="text-[11px] font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] hover:underline cursor-pointer"
+              >
+                Auto-balance
+              </button>
+            )}
+          </div>
           <div
             role="tablist"
             aria-label="Split mode"
-            className="grid grid-cols-4 gap-1 p-1 rounded-full bg-white border border-[#0E2B2B]/10"
+            className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10"
           >
             {SPLIT_MODES.map((m) => {
               const active = splitMode === m.id;
@@ -700,10 +1043,10 @@ const SplitSheet: React.FC<{
                   role="tab"
                   aria-selected={active}
                   onClick={() => handleSelectMode(m.id)}
-                  className={`min-h-[34px] rounded-full text-[11px] font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B3B3A] ${
+                  className={`min-h-[34px] rounded-full text-[11px] font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] ${
                     active
-                      ? 'bg-[#0B3B3A] text-white shadow-sm'
-                      : 'bg-transparent text-[#6B7F7C] hover:text-[#0E2B2B]'
+                      ? 'bg-[var(--teal-900)] text-white shadow-sm'
+                      : 'bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
                   {m.label}
@@ -715,14 +1058,14 @@ const SplitSheet: React.FC<{
 
         {/* Per-member Split Inputs + Live ₹ Breakdown */}
         {circle && amountCents > 0 && (
-          <div className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-3 space-y-2">
+          <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3 space-y-2">
             {splitBetweenIds.map((memberId) => {
               const member = circle.members.find((m) => m.id === memberId);
               if (!member) return null;
               const shareCents = computedPreview[memberId] ?? 0;
               return (
                 <div key={memberId} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-[#0E2B2B] truncate">{member.name}</span>
+                  <span className="font-medium text-[var(--ink)] truncate">{member.name}</span>
                   <div className="flex items-center gap-2 shrink-0">
                     {splitMode !== 'equal' && (
                       <label className="flex items-center gap-1">
@@ -742,14 +1085,14 @@ const SplitSheet: React.FC<{
                             }));
                             setError(null);
                           }}
-                          className="w-20 min-h-[34px] px-2 rounded-xl bg-[#F8FAF8] border border-[#0E2B2B]/12 font-mono text-xs text-right text-[#0E2B2B]"
+                          className="w-20 min-h-[34px] px-2 rounded-xl bg-[var(--surface-sheet)] border border-[var(--ink)]/12 font-mono text-xs text-right text-[var(--ink)]"
                         />
-                        <span className="text-[11px] text-[#6B7F7C] w-4">
+                        <span className="text-[11px] text-[var(--muted)] w-4">
                           {splitMode === 'exact' ? '₹' : splitMode === 'percent' ? '%' : 'x'}
                         </span>
                       </label>
                     )}
-                    <span className="font-mono font-medium text-[#0B3B3A] tabular-nums w-20 text-right">
+                    <span className="font-mono font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] tabular-nums w-20 text-right">
                       {fmtINR(shareCents)}
                     </span>
                   </div>
@@ -760,14 +1103,15 @@ const SplitSheet: React.FC<{
         )}
 
         {error && (
-          <p className="text-xs text-[#E26D5C]" role="alert">
+          <p className="text-xs text-[var(--coral-ink)]" role="alert">
             {error}
           </p>
         )}
 
         <button
           type="submit"
-          className="w-full min-h-[48px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] text-white font-medium text-sm cursor-pointer"
+          disabled={!canSubmitSplit}
+          className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] disabled:opacity-45 disabled:cursor-not-allowed text-white font-medium text-sm cursor-pointer"
         >
           {submitLabel}
         </button>
@@ -837,7 +1181,7 @@ const SettleSheet: React.FC<{
         </div>
 
         <div className="space-y-2">
-          <span className="text-xs font-medium text-[#6B7F7C]">Choose UPI App</span>
+          <span className="text-xs font-medium text-[var(--muted)]">Choose UPI App</span>
           <div className="grid grid-cols-4 gap-2">
             {UPI_APPS.map((app) => {
               const active = upiApp === app;
@@ -852,8 +1196,8 @@ const SettleSheet: React.FC<{
                   }}
                   className={`min-h-[40px] rounded-2xl text-xs font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#0B3B3A] text-white'
-                      : 'bg-white border border-[#0E2B2B]/12 text-[#0E2B2B]'
+                      ? 'bg-[var(--teal-900)] text-white'
+                      : 'bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-[var(--ink)]'
                   }`}
                 >
                   {app}
@@ -864,9 +1208,9 @@ const SettleSheet: React.FC<{
         </div>
 
         {selfInvolved && (
-          <div className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-3.5 space-y-3">
+          <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5 space-y-3">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span className="text-xs font-medium text-[#0E2B2B]">
+              <span className="text-xs font-medium text-[var(--ink)]">
                 {selfIsPayer
                   ? 'Debit from my Mintly account'
                   : 'Credit receipt to my Mintly account'}
@@ -881,11 +1225,11 @@ const SettleSheet: React.FC<{
 
             {updateBalance && (
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#6B7F7C]">Account</span>
+                <span className="text-[11px] text-[var(--muted)]">Account</span>
                 <select
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#F8FAF8] border border-[#0E2B2B]/12 text-xs text-[#0E2B2B]"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[var(--surface-sheet)] border border-[var(--ink)]/12 text-xs text-[var(--ink)]"
                 >
                   {workspace.accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -900,7 +1244,7 @@ const SettleSheet: React.FC<{
 
         <button
           type="submit"
-          className="w-full min-h-[48px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] text-white font-medium text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white font-medium text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <Smartphone className="w-4 h-4" />
           <span>
@@ -923,6 +1267,7 @@ const ImportSheet: React.FC<{
   );
   const [sampleIndex, setSampleIndex] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const handleTrySampleSms = () => {
@@ -930,42 +1275,55 @@ const ImportSheet: React.FC<{
     const chosen = SAMPLE_INDIAN_BANK_SMS[sampleIndex % SAMPLE_INDIAN_BANK_SMS.length];
     setRawText(chosen.sms);
     setSampleIndex((prev) => prev + 1);
+    setErrorMsg(null);
     setStatus(`Loaded ${chosen.bank} SMS sample — tap Import to parse.`);
   };
 
-  const handleImport = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runImport = async () => {
+    if (!rawText.trim()) return;
     setBusy(true);
     setStatus(null);
+    setErrorMsg(null);
     try {
       const res = await onImportBatch(rawText);
       const via =
         res.parserUsed === 'gemini'
           ? 'Gemini AI'
-          : res.parserUsed === 'regex'
-            ? 'SMS parser'
-            : 'CSV parser';
+          : res.parserUsed === 'offline'
+            ? 'Offline SMS parser'
+            : res.parserUsed === 'regex'
+              ? 'SMS parser'
+              : 'CSV parser';
+      const verifiedPart =
+        res.verifiedPendingCount && res.verifiedPendingCount > 0
+          ? ` · verified ${res.verifiedPendingCount} pending credit(s)`
+          : '';
       setStatus(
-        `Imported ${res.addedCount} new · skipped ${res.duplicateCount} duplicate(s) (${via}).`
+        `Imported ${res.addedCount} new${verifiedPart} · skipped ${res.duplicateCount} duplicate(s) (${via}).`
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Import failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runImport();
   };
 
   return (
     <SheetFrame title="Import SMS / CSV" onClose={onClose}>
       <form onSubmit={handleImport} className="space-y-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#6B7F7C]">
+          <span className="text-xs font-medium text-[var(--muted)]">
             Paste Indian bank SMS alerts or CSV
           </span>
           <button
             type="button"
             onClick={handleTrySampleSms}
-            className="min-h-[34px] px-3 rounded-full bg-[#DDEFE3] hover:bg-[#cbe6d4] text-[11px] font-medium text-[#0E2B2B] cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[34px] px-3 rounded-full bg-[var(--sage-100)] hover:opacity-90 text-[11px] font-medium text-[var(--ink)] cursor-pointer whitespace-nowrap shrink-0"
           >
             Try sample SMS
           </button>
@@ -981,8 +1339,9 @@ const ImportSheet: React.FC<{
                 triggerHaptic(6);
                 setRawText(sample.sms);
                 setStatus(null);
+                setErrorMsg(null);
               }}
-              className="min-h-[32px] px-2.5 rounded-full bg-white border border-[#0E2B2B]/10 hover:bg-[#DDEFE3]/50 text-[11px] font-medium text-[#6B7F7C] hover:text-[#0E2B2B] whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[32px] px-2.5 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 hover:bg-[var(--sage-100)]/50 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               {sample.label}
             </button>
@@ -993,8 +1352,9 @@ const ImportSheet: React.FC<{
               triggerHaptic(6);
               setRawText(SAMPLE_INDIAN_BANK_SMS.map((s) => s.sms).join('\n'));
               setStatus(null);
+              setErrorMsg(null);
             }}
-            className="min-h-[32px] px-2.5 rounded-full bg-white border border-[#0E2B2B]/15 hover:bg-[#F3EFDC] text-[11px] font-medium text-[#0B3B3A] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[32px] px-2.5 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/15 hover:bg-[var(--amber-tint)] text-[11px] font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] whitespace-nowrap shrink-0 cursor-pointer"
           >
             All 5 SMS
           </button>
@@ -1005,24 +1365,74 @@ const ImportSheet: React.FC<{
           <textarea
             rows={5}
             value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
+            onChange={(e) => {
+              setRawText(e.target.value);
+              setErrorMsg(null);
+            }}
             placeholder="Paste bank UPI SMS alerts or CSV lines (Merchant, Amount, Category)..."
-            className="w-full p-3 rounded-2xl bg-white border border-[#0E2B2B]/12 font-mono text-xs text-[#0E2B2B] focus:outline-none focus:ring-2 focus:ring-[#0B3B3A]"
+            className="w-full p-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 font-mono text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--teal-900)]"
           />
         </label>
 
+        {/* Content-Shaped Mochi Parsing Skeleton (never a generic centered spinner) */}
+        {busy && (
+          <div
+            data-testid="import-parsing-skeleton"
+            className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center gap-2">
+              <Mochi mood="thinking" size={24} interactive={false} />
+              <span className="text-xs font-medium text-[var(--ink)]">
+                Mochi is reading your SMS ledger...
+              </span>
+            </div>
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                aria-hidden="true"
+                className="flex items-center justify-between gap-3 py-1 animate-pulse"
+              >
+                <div className="flex items-center gap-2.5 flex-1">
+                  <div className="w-7 h-7 rounded-full bg-[var(--ink)]/10 shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-2.5 w-2/3 rounded-full bg-[var(--ink)]/10" />
+                    <div className="h-2 w-1/3 rounded-full bg-[var(--ink)]/8" />
+                  </div>
+                </div>
+                <div className="h-3 w-12 rounded-full bg-[var(--ink)]/10 shrink-0" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-[var(--coral-tint)] border border-[var(--coral)]/25 px-3.5 py-2.5 flex items-center justify-between gap-3"
+          >
+            <p className="text-xs font-medium text-[var(--coral-ink)]">{errorMsg}</p>
+            <button
+              type="button"
+              onClick={() => void runImport()}
+              className="min-h-[32px] px-3 rounded-full bg-[var(--coral)] text-white text-xs font-medium shrink-0 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {status && (
-          <p role="status" className="text-xs font-medium text-[#0B3B3A]">
+          <p role="status" className="text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)]">
             {status}
           </p>
         )}
 
         <button
           type="submit"
-          disabled={busy}
-          className="w-full min-h-[48px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] disabled:opacity-50 text-white font-medium text-sm cursor-pointer"
+          disabled={busy || !rawText.trim()}
+          className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] disabled:opacity-45 disabled:cursor-not-allowed text-white font-medium text-sm cursor-pointer"
         >
-          {busy ? 'Parsing & Importing...' : 'Run Idempotent Import'}
+          {busy ? 'Reading SMS...' : 'Run Idempotent Import'}
         </button>
       </form>
     </SheetFrame>
@@ -1038,14 +1448,15 @@ const RewardsSheet: React.FC<{
   const rewards = workspace.rewards ?? {
     coins: 0,
     streakDays: 1,
-    unlockedItemIds: [],
-    equippedAccessoryId: null,
+    unlockedItemIds: ['mint'],
+    equippedThemeId: 'mint' as const,
   };
+  const equippedThemeId = rewards.equippedThemeId ?? 'mint';
   const isHinglish = workspace.profile.language === 'hinglish';
 
   return (
-    <SheetFrame title={t.extras.mintCoins} onClose={onClose}>
-      <div className="space-y-4">
+    <SheetFrame title={t.extras.orbThemes} onClose={onClose}>
+      <div className="space-y-4" data-testid="orb-themes-sheet">
         {/* Hero Balance + Live Mochi Preview */}
         <div className="rounded-[24px] bg-[#0B3B3A] p-4 text-white flex items-center justify-between gap-3">
           <div className="space-y-1">
@@ -1061,39 +1472,61 @@ const RewardsSheet: React.FC<{
             </p>
           </div>
           <div className="w-20 h-20 rounded-2xl bg-white/10 flex items-center justify-center shrink-0">
-            <MochiMascot
+            <Mochi
               mood="proud"
-              accessory={rewards.equippedAccessoryId}
               size={72}
+              surface="dark"
+              orbTheme={equippedThemeId}
               interactive={false}
             />
           </div>
         </div>
 
-        {/* Cosmetic Catalog */}
+        {/* Orb Theme Catalog */}
         <div className="space-y-2.5">
-          <p className="text-xs font-medium text-[#6B7F7C]">Mochi Cosmetic Closet</p>
-          {MOCHI_ACCESSORIES.map((item) => {
-            const unlocked = rewards.unlockedItemIds.includes(item.id);
-            const equipped = rewards.equippedAccessoryId === item.id;
-            const canAfford = rewards.coins >= item.costCoins;
+          <p className="text-xs font-medium text-[var(--muted)]">
+            {isHinglish ? 'Mochi Orb Themes' : 'Mochi Orb Themes'}
+          </p>
+          {MOCHI_ORB_THEMES.map((theme) => {
+            const unlocked = theme.id === 'mint' || rewards.unlockedItemIds.includes(theme.id);
+            const equipped = equippedThemeId === theme.id;
+            const canAfford = rewards.coins >= theme.costCoins;
 
             return (
               <div
-                key={item.id}
-                className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-3.5 flex items-center justify-between gap-3"
+                key={theme.id}
+                data-testid={`orb-theme-row-${theme.id}`}
+                className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-xl bg-[#F4F7F4] flex items-center justify-center shrink-0">
-                    <MochiMascot mood="happy" accessory={item.id} size={44} interactive={false} />
+                  <div className="w-12 h-12 rounded-xl bg-[var(--surface-subtle)] flex items-center justify-center shrink-0">
+                    <Mochi
+                      mood="happy"
+                      size={40}
+                      orbTheme={theme.id}
+                      interactive={false}
+                    />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#0E2B2B] truncate">
-                      {isHinglish ? item.hinglishLabel : item.label}
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ background: theme.swatchGradient }}
+                        aria-hidden="true"
+                      />
+                      <p className="text-sm font-medium text-[var(--ink)] truncate">
+                        {isHinglish ? theme.hinglishLabel : theme.label}
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-[var(--muted)] line-clamp-1">
+                      {isHinglish ? theme.descriptionHinglish : theme.description}
                     </p>
-                    <p className="text-[11px] text-[#6B7F7C] line-clamp-1">{item.description}</p>
-                    <p className="text-[11px] font-mono text-[#0B3B3A] mt-0.5">
-                      {unlocked ? 'Unlocked' : `${item.costCoins} Mint Coins`}
+                    <p className="text-[11px] font-mono text-[var(--teal-900)] dark:text-[var(--sage-300)] mt-0.5">
+                      {theme.costCoins === 0
+                        ? 'Default'
+                        : unlocked
+                          ? 'Unlocked'
+                          : `${theme.costCoins} Mint Coins`}
                     </p>
                   </div>
                 </div>
@@ -1101,29 +1534,200 @@ const RewardsSheet: React.FC<{
                 <button
                   type="button"
                   disabled={!unlocked && !canAfford}
+                  data-testid={`orb-theme-btn-${theme.id}`}
                   onClick={() => {
                     triggerHaptic(10);
-                    onUnlockReward(item.id, item.costCoins, true);
+                    onUnlockReward(theme.id, theme.costCoins, true);
                   }}
                   className={`min-h-[38px] px-3.5 rounded-full text-xs font-medium shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                     equipped
-                      ? 'bg-[#DDEFE3] text-[#0B3B3A]'
-                      : unlocked
-                        ? 'bg-[#0B3B3A] text-white'
-                        : canAfford
-                          ? 'bg-[#0B3B3A] hover:bg-[#14504D] text-white'
-                          : 'bg-[#ECEFED] text-[#6B7F7C] opacity-60 cursor-not-allowed'
+                      ? 'bg-[var(--sage-100)] text-[var(--teal-900)] dark:text-[var(--sage-300)]'
+                      : unlocked || canAfford
+                        ? 'bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white'
+                        : 'bg-[var(--surface-track)] text-[var(--muted)] opacity-60 cursor-not-allowed'
                   }`}
                 >
                   {equipped && <Check className="w-3.5 h-3.5" />}
                   <span>
-                    {equipped ? 'Equipped' : unlocked ? 'Equip' : `Unlock · ${item.costCoins}`}
+                    {equipped ? 'Equipped' : unlocked ? 'Apply' : `Unlock · ${theme.costCoins}`}
                   </span>
                 </button>
               </div>
             );
           })}
         </div>
+      </div>
+    </SheetFrame>
+  );
+};
+
+const FixedBillsSheet: React.FC<{
+  workspace: MintlyWorkspaceState;
+  t: TranslationBundle;
+  onClose: () => void;
+  onUpdateRecurringRule: ActionSheetsProps['onUpdateRecurringRule'];
+  onSimulateAutopayCheck: () => void;
+}> = ({ workspace, t, onClose, onUpdateRecurringRule, onSimulateAutopayCheck }) => {
+  const isHi = workspace.profile.language === 'hinglish';
+  const expenseBills = workspace.recurring.filter((r) => r.type === 'expense');
+  const todayIst = toIstDateKey(new Date().toISOString());
+  const currentCycle = todayIst.slice(0, 7);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editDay, setEditDay] = useState('15');
+
+  const startEdit = (rule: (typeof expenseBills)[number]) => {
+    setEditingId(rule.id);
+    setEditAmount(String(Math.round(rule.amountCents / 100)));
+    setEditDay(String(getEffectiveBillDayOfMonth(rule)));
+  };
+
+  const saveEdit = (rule: (typeof expenseBills)[number]) => {
+    const amountCents = parseAmountToCents(editAmount);
+    const parsedDay = Math.min(28, Math.max(1, Math.round(Number(editDay) || 1)));
+    const alreadyPosted = rule.lastPostedCycle === currentCycle;
+    const nextDueIso = computeNextMonthlyDueIso(parsedDay, todayIst, alreadyPosted);
+    onUpdateRecurringRule(rule.id, {
+      amountCents: amountCents ?? rule.amountCents,
+      dayOfMonth: parsedDay,
+      nextDueIso,
+    });
+    setEditingId(null);
+  };
+
+  return (
+    <SheetFrame title={t.extras.fixedBills} onClose={onClose}>
+      <div className="space-y-4" data-testid="fixed-bills-sheet">
+        <p className="text-xs text-[var(--muted)] leading-relaxed">
+          {isHi
+            ? 'Fixed bills pehle se runway mein reserve hote hain. Autopay ON hone par due date par transaction automatically post ho jayegi aur 2 din pehle reminder milega.'
+            : 'Fixed bills are reserved in your runway ahead of time. With Autopay ON, bills auto-post on their due day and notify you 2 days ahead and on posting.'}
+        </p>
+
+        <div className="space-y-2.5">
+          {expenseBills.map((rule) => {
+            const day = getEffectiveBillDayOfMonth(rule);
+            const autopayOn = Boolean(rule.autopayEnabled);
+            const isEditing = editingId === rule.id;
+
+            return (
+              <div
+                key={rule.id}
+                data-testid={`bill-row-${rule.id}`}
+                className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--ink)] truncate">{rule.title}</p>
+                    <p className="text-xs font-mono text-[var(--muted)] tabular-nums mt-0.5">
+                      {fmtINR(rule.amountCents)} · {isHi ? `Har mahine din ${day}` : `Monthly · Day ${day}`}
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)] mt-0.5">
+                      {isHi ? 'Agla due:' : 'Next due:'} {rule.nextDueIso}
+                      {rule.lastPostedCycle === currentCycle && (
+                        <span className="ml-1.5 text-[var(--teal-900)] dark:text-[var(--sage-300)] font-medium">
+                          · {isHi ? 'Is cycle post hua' : 'Posted this cycle'}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Autopay Toggle Switch */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autopayOn}
+                    aria-label={`Toggle autopay for ${rule.title}`}
+                    data-testid={`bill-autopay-toggle-${rule.id}`}
+                    onClick={() => {
+                      triggerHaptic(8);
+                      onUpdateRecurringRule(rule.id, { autopayEnabled: !autopayOn });
+                    }}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                      autopayOn ? 'bg-[var(--teal-900)]' : 'bg-[var(--surface-track)]'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                        autopayOn ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {isEditing ? (
+                  <div className="pt-2 border-t border-[var(--hairline-soft)] space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[var(--muted)]">Amount (₹)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={editAmount}
+                          onChange={(e) => setEditAmount(e.target.value)}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--surface-sheet)] border border-[var(--ink)]/15 font-mono text-xs text-[var(--ink)]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[var(--muted)]">Due Day (1-28)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={28}
+                          value={editDay}
+                          onChange={(e) => setEditDay(e.target.value)}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--surface-sheet)] border border-[var(--ink)]/15 font-mono text-xs text-[var(--ink)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="min-h-[34px] px-3 rounded-full bg-[var(--surface-subtle)] text-xs font-medium text-[var(--muted)] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEdit(rule)}
+                        className="min-h-[34px] px-4 rounded-full bg-[var(--teal-900)] text-white text-xs font-medium cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {autopayOn ? 'Autopay ON' : 'Manual pay'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(rule)}
+                      className="text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] hover:underline cursor-pointer"
+                    >
+                      {isHi ? 'Amount / Date Badlo' : 'Edit amount / date'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(10);
+            onSimulateAutopayCheck();
+          }}
+          className="w-full min-h-[44px] rounded-full bg-[var(--sage-100)] hover:opacity-90 text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          <span>{isHi ? 'Simulate Due Autopay Now' : 'Simulate Due Autopay Now'}</span>
+        </button>
       </div>
     </SheetFrame>
   );
@@ -1177,28 +1781,28 @@ const MonthlyReportSheet: React.FC<{
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-3.5">
-            <p className="text-[11px] text-[#6B7F7C]">Top Category</p>
-            <p className="text-sm font-medium text-[#0E2B2B] mt-0.5">{topCatLabel}</p>
-            <p className="font-mono text-xs text-[#0B3B3A] mt-0.5 tabular-nums">
+          <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5">
+            <p className="text-[11px] text-[var(--muted)]">Top Category</p>
+            <p className="text-sm font-medium text-[var(--ink)] mt-0.5">{topCatLabel}</p>
+            <p className="font-mono text-xs text-[var(--teal-900)] dark:text-[var(--sage-300)] mt-0.5 tabular-nums">
               {fmtINR(monthlyReport.topCategorySpentCents)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-3.5">
-            <p className="text-[11px] text-[#6B7F7C]">Calmest Spend Day</p>
-            <p className="text-sm font-medium text-[#0E2B2B] mt-0.5">
+          <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3.5">
+            <p className="text-[11px] text-[var(--muted)]">Calmest Spend Day</p>
+            <p className="text-sm font-medium text-[var(--ink)] mt-0.5">
               {monthlyReport.bestDayLabel || '14 Nov'}
             </p>
-            <p className="font-mono text-xs text-[#0B3B3A] mt-0.5 tabular-nums">
+            <p className="font-mono text-xs text-[var(--teal-900)] dark:text-[var(--sage-300)] mt-0.5 tabular-nums">
               {fmtINR(monthlyReport.bestDaySpentCents)}
             </p>
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#0E2B2B]/10 p-4 space-y-2.5">
+        <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-[#6B7F7C]">Category Breakdown</p>
-            <p className="text-[11px] font-mono text-[#6B7F7C]">
+            <p className="text-xs font-medium text-[var(--muted)]">Category Breakdown</p>
+            <p className="text-[11px] font-mono text-[var(--muted)]">
               Income: {fmtINR(monthlyReport.totalIncomeCents)}
             </p>
           </div>
@@ -1207,22 +1811,22 @@ const MonthlyReportSheet: React.FC<{
             return (
               <div key={b.budget.id} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#0E2B2B]">
+                  <span className="font-medium text-[var(--ink)]">
                     {t.categories[b.budget.category]}
                   </span>
-                  <span className="font-mono text-[#6B7F7C] tabular-nums">
+                  <span className="font-mono text-[var(--muted)] tabular-nums">
                     {fmtINR(b.spentCents)} / {fmtINR(b.budget.limitCents)}
                   </span>
                 </div>
-                <div className="h-1.5 rounded-full bg-[#ECEFED] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-[var(--surface-track)] overflow-hidden">
                   <div
                     style={{ width: `${pct}%` }}
                     className={`h-full rounded-full ${
                       b.status === 'exceeded'
-                        ? 'bg-[#E26D5C]'
+                        ? 'bg-[var(--coral)]'
                         : b.status === 'warning'
-                          ? 'bg-[#E8B64C]'
-                          : 'bg-[#0B3B3A]'
+                          ? 'bg-[var(--amber)]'
+                          : 'bg-[var(--teal-900)] dark:bg-[var(--sage-300)]'
                     }`}
                   />
                 </div>
@@ -1240,14 +1844,23 @@ const SettingsSheet: React.FC<{
   t: TranslationBundle;
   authUserEmail: string | null;
   cloudBusy: boolean;
+  themeMode: ThemeMode;
+  appLockConfig: AppLockConfig;
+  onChangeTheme: (mode: ThemeMode) => void;
   onClose: () => void;
   onUpdateSettings: ActionSheetsProps['onUpdateSettings'];
   onOpenRewards: () => void;
   onOpenReport: () => void;
+  onOpenBills: () => void;
+  onOpenAppLock: () => void;
+  onSimulateIncomingRequest: () => void;
+  onSimulateAutopayCheck: () => void;
   onOpenOnboarding: () => void;
   onGoogleSignIn: () => void;
   onGoogleSignOut: () => void;
   onResetWorkspace: () => void;
+  onSwitchToDemo: () => void;
+  onStartOverFresh: () => void;
   onOpenStyleGuide?: () => void;
   onOpenBrandStudio?: () => void;
 }> = ({
@@ -1255,14 +1868,23 @@ const SettingsSheet: React.FC<{
   t,
   authUserEmail,
   cloudBusy,
+  themeMode,
+  appLockConfig,
+  onChangeTheme,
   onClose,
   onUpdateSettings,
   onOpenRewards,
   onOpenReport,
+  onOpenBills,
+  onOpenAppLock,
+  onSimulateIncomingRequest,
+  onSimulateAutopayCheck,
   onOpenOnboarding,
   onGoogleSignIn,
   onGoogleSignOut,
   onResetWorkspace,
+  onSwitchToDemo,
+  onStartOverFresh,
   onOpenStyleGuide,
   onOpenBrandStudio,
 }) => {
@@ -1270,31 +1892,71 @@ const SettingsSheet: React.FC<{
     String(Math.round(workspace.profile.allowanceAmountCents / 100))
   );
   const [nextDate, setNextDate] = useState(workspace.profile.nextAllowanceIso);
+  const [confirmModeAction, setConfirmModeAction] = useState<'demo' | 'fresh' | null>(null);
   const rewards = workspace.rewards ?? { coins: 0, streakDays: 1 };
+  const lockActive = isAppLockActive(appLockConfig);
+  const isFreshMode = workspace.profile.mode === 'fresh';
+  const isHi = workspace.profile.language === 'hinglish';
 
   return (
     <SheetFrame title={t.settings.profileTitle} onClose={onClose}>
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-[#0E2B2B]">{workspace.profile.displayName}</p>
-            <p className="text-xs text-[#6B7F7C]">
+            <p className="text-sm font-medium text-[var(--ink)]">{workspace.profile.displayName}</p>
+            <p className="text-xs text-[var(--muted)]">
               {workspace.profile.university || 'Student Workspace'}
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenRewards}
-            className="min-h-[36px] px-3 rounded-full bg-[#DDEFE3] hover:bg-[#cbe6d4] text-xs font-medium text-[#0B3B3A] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="min-h-[36px] px-3 rounded-full bg-[var(--sage-100)] hover:opacity-90 text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Coins className="w-3.5 h-3.5" />
             <span>{rewards.coins} Coins</span>
           </button>
         </div>
 
+        {/* Appearance Mode (Light / Dark / System) */}
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-[var(--muted)]">{t.settings.appearance}</p>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t.settings.appearance}>
+            {(
+              [
+                { mode: 'light', label: 'Light', icon: Sun },
+                { mode: 'dark', label: 'Dark', icon: Moon },
+                { mode: 'system', label: 'System', icon: Monitor },
+              ] as const
+            ).map(({ mode, label, icon: ModeIcon }) => {
+              const active = themeMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => {
+                    triggerHaptic(6);
+                    onChangeTheme(mode);
+                  }}
+                  className={`min-h-[44px] rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--teal-900)] text-white shadow-sm'
+                      : 'bg-[var(--surface-l2)] text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--ink)]/10'
+                  }`}
+                >
+                  <ModeIcon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Language Selector (English / Hinglish) */}
         <div className="space-y-2">
-          <p className="text-xs font-medium text-[#6B7F7C]">{t.settings.language}</p>
+          <p className="text-xs font-medium text-[var(--muted)]">{t.settings.language}</p>
           <div className="grid grid-cols-2 gap-2">
             {(
               [
@@ -1306,10 +1968,10 @@ const SettingsSheet: React.FC<{
                 key={lang.code}
                 type="button"
                 onClick={() => onUpdateSettings({ language: lang.code })}
-                className={`min-h-[42px] rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                className={`min-h-[44px] rounded-full text-xs font-medium transition-colors cursor-pointer ${
                   workspace.profile.language === lang.code
-                    ? 'bg-[#0B3B3A] text-white'
-                    : 'bg-white text-[#6B7F7C] border border-[#0E2B2B]/10'
+                    ? 'bg-[var(--teal-900)] text-white'
+                    : 'bg-[var(--surface-l2)] text-[var(--muted)] hover:text-[var(--ink)] border border-[var(--ink)]/10'
                 }`}
               >
                 {lang.label}
@@ -1319,15 +1981,15 @@ const SettingsSheet: React.FC<{
         </div>
 
         {/* Single Currency Indicator (INR) */}
-        <div className="flex items-center justify-between px-4 min-h-[44px] rounded-2xl bg-white border border-[#0E2B2B]/10">
-          <span className="text-xs font-medium text-[#6B7F7C]">{t.settings.currency}</span>
-          <span className="font-mono text-xs font-medium text-[#0E2B2B]">INR (₹)</span>
+        <div className="flex items-center justify-between px-4 min-h-[44px] rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10">
+          <span className="text-xs font-medium text-[var(--muted)]">{t.settings.currency}</span>
+          <span className="font-mono text-xs font-medium text-[var(--ink)]">INR (₹)</span>
         </div>
 
         {/* Allowance Cycle Tuning */}
         <div className="grid grid-cols-2 gap-3">
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#6B7F7C]">
+            <span className="text-xs font-medium text-[var(--muted)]">
               {t.settings.allowanceCycle} (₹)
             </span>
             <input
@@ -1339,11 +2001,11 @@ const SettingsSheet: React.FC<{
                 const cents = parseAmountToCents(allowanceInput);
                 if (cents) onUpdateSettings({ allowanceAmountCents: cents });
               }}
-              className="w-full min-h-[44px] px-3 rounded-2xl bg-white border border-[#0E2B2B]/12 font-mono text-sm text-[#0E2B2B]"
+              className="w-full min-h-[44px] px-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 font-mono text-sm text-[var(--ink)]"
             />
           </label>
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#6B7F7C]">Next Pocket Money</span>
+            <span className="text-xs font-medium text-[var(--muted)]">{t.settings.nextPocketMoney}</span>
             <input
               type="date"
               value={nextDate}
@@ -1351,35 +2013,125 @@ const SettingsSheet: React.FC<{
                 setNextDate(e.target.value);
                 if (e.target.value) onUpdateSettings({ nextAllowanceIso: e.target.value });
               }}
-              className="w-full min-h-[44px] px-3 rounded-2xl bg-white border border-[#0E2B2B]/12 font-mono text-xs text-[#0E2B2B]"
+              className="w-full min-h-[44px] px-3 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 font-mono text-xs text-[var(--ink)]"
             />
           </label>
         </div>
 
-        {/* Quick Tools: Monthly Report, Rewards Closet, Setup Wizard */}
-        <div className="space-y-2 pt-2 border-t border-[#0E2B2B]/[0.08]">
+        {/* Quick Tools: Monthly Report, Orb Themes, Fixed Bills, App Lock, Setup Wizard */}
+        <div className="space-y-2 pt-2 border-t border-[var(--hairline-soft)]">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onOpenReport}
-              className="min-h-[42px] px-3 rounded-full bg-white border border-[#0E2B2B]/12 hover:bg-[#DDEFE3]/50 text-xs font-medium text-[#0E2B2B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--sage-100)]/50 text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <BarChart3 className="w-3.5 h-3.5 text-[#0B3B3A]" />
+              <BarChart3 className="w-3.5 h-3.5 text-[var(--teal-900)] dark:text-[var(--sage-300)]" />
               <span>{t.extras.moneyReport}</span>
             </button>
             <button
               type="button"
               onClick={onOpenRewards}
-              className="min-h-[42px] px-3 rounded-full bg-white border border-[#0E2B2B]/12 hover:bg-[#F3EFDC] text-xs font-medium text-[#0E2B2B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--amber-tint)] text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#E8B64C]" />
-              <span>Mochi Closet</span>
+              <span>{t.extras.orbThemes}</span>
             </button>
           </div>
+
+          {/* Fixed Bills & Autopay Row */}
+          <button
+            type="button"
+            onClick={onOpenBills}
+            data-testid="settings-fixed-bills-row"
+            className="w-full min-h-[52px] px-4 py-2.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--sage-100)]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-8 h-8 rounded-full bg-[var(--sage-100)] text-[var(--teal-900)] dark:text-[var(--sage-300)] flex items-center justify-center shrink-0">
+                <CalendarClock className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--ink)] truncate">
+                  {t.extras.fixedBills}
+                </p>
+                <p className="text-[11px] text-[var(--muted)] truncate">
+                  {workspace.recurring.filter((r) => r.type === 'expense' && r.autopayEnabled).length}{' '}
+                  autopay active · Edit amount & due day
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[var(--muted)] shrink-0" />
+          </button>
+
+          {/* Security: Change PIN / Re-register biometric */}
+          <button
+            type="button"
+            onClick={onOpenAppLock}
+            className="w-full min-h-[52px] px-4 py-2.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--sage-100)]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-8 h-8 rounded-full bg-[var(--sage-100)] text-[var(--teal-900)] dark:text-[var(--sage-300)] flex items-center justify-center shrink-0">
+                <Lock className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--ink)] truncate">
+                  {t.settings.changePinBiometric}
+                </p>
+                <p className="text-[11px] text-[var(--muted)] truncate">
+                  {lockActive
+                    ? appLockConfig.biometricEnabled && appLockConfig.pinHash
+                      ? 'Biometric + 4-digit PIN · Auto-locks after 2 min'
+                      : appLockConfig.biometricEnabled
+                        ? 'Biometric active · Auto-locks after 2 min'
+                        : '4-digit PIN active · Auto-locks after 2 min'
+                    : 'Off · Tap to set a 4-digit PIN or biometric'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[11px] font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)]">
+                {lockActive ? t.settings.appLockOn : t.settings.appLockOff}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--muted)]" />
+            </div>
+          </button>
+
+          {/* Simulate Demo Events */}
+          <div className="rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 p-3 space-y-2">
+            <p className="text-[11px] font-medium text-[var(--muted)] flex items-center gap-1.5">
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>Simulate</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(8);
+                  onSimulateIncomingRequest();
+                  onClose();
+                }}
+                className="min-h-[38px] px-3 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--sage-100)]/60 text-[11px] font-medium text-[var(--ink)] cursor-pointer"
+              >
+                Incoming Request
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(8);
+                  onSimulateAutopayCheck();
+                  onClose();
+                }}
+                className="min-h-[38px] px-3 rounded-full bg-[var(--surface-subtle)] hover:bg-[var(--sage-100)]/60 text-[11px] font-medium text-[var(--ink)] cursor-pointer"
+              >
+                Run Autopay
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={onOpenOnboarding}
-            className="w-full min-h-[42px] px-3 rounded-full bg-[#DDEFE3]/70 hover:bg-[#DDEFE3] text-xs font-medium text-[#0B3B3A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[44px] px-3 rounded-full bg-[var(--sage-100)] hover:opacity-90 text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>{t.extras.setupWizard}</span>
@@ -1388,7 +2140,7 @@ const SettingsSheet: React.FC<{
 
         {/* Design Pages Quick Access */}
         {(onOpenStyleGuide || onOpenBrandStudio) && (
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#0E2B2B]/[0.08]">
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--hairline-soft)]">
             {onOpenStyleGuide && (
               <button
                 type="button"
@@ -1396,7 +2148,7 @@ const SettingsSheet: React.FC<{
                   onClose();
                   onOpenStyleGuide();
                 }}
-                className="min-h-[42px] px-3 rounded-full bg-[#DDEFE3] hover:bg-[#cbe6d4] text-xs font-medium text-[#0E2B2B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[42px] px-3 rounded-full bg-[var(--sage-100)] hover:opacity-90 text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Palette className="w-3.5 h-3.5" />
                 <span>Style Guide</span>
@@ -1409,7 +2161,7 @@ const SettingsSheet: React.FC<{
                   onClose();
                   onOpenBrandStudio();
                 }}
-                className="min-h-[42px] px-3 rounded-full bg-white border border-[#0E2B2B]/12 hover:bg-[#F3EFDC] text-xs font-medium text-[#0E2B2B] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[42px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--amber-tint)] text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Brand Studio</span>
               </button>
@@ -1418,10 +2170,10 @@ const SettingsSheet: React.FC<{
         )}
 
         {/* Cloud Persistence & Reset Demo */}
-        <div className="pt-4 border-t border-[#0E2B2B]/[0.08] space-y-3">
+        <div className="pt-4 border-t border-[var(--hairline-soft)] space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#6B7F7C]">{t.settings.cloudSync}</span>
-            <span className="text-xs font-mono text-[#0E2B2B]">
+            <span className="text-xs font-medium text-[var(--muted)]">{t.settings.cloudSync}</span>
+            <span className="text-xs font-mono text-[var(--ink)]">
               {authUserEmail ? authUserEmail : 'Local storage'}
             </span>
           </div>
@@ -1431,7 +2183,7 @@ const SettingsSheet: React.FC<{
               type="button"
               onClick={onGoogleSignOut}
               disabled={cloudBusy}
-              className="w-full min-h-[44px] rounded-full bg-white border border-[#0E2B2B]/12 text-xs font-medium text-[#0E2B2B] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 text-xs font-medium text-[var(--ink)] flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               <span>{t.settings.signOut}</span>
@@ -1441,28 +2193,133 @@ const SettingsSheet: React.FC<{
               type="button"
               onClick={onGoogleSignIn}
               disabled={cloudBusy}
-              className="w-full min-h-[44px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] text-white text-xs font-medium flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white text-xs font-medium flex items-center justify-center gap-2 cursor-pointer"
             >
               <Cloud className="w-4 h-4" />
               <span>{t.settings.signInGoogle}</span>
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              onResetWorkspace();
-              onClose();
-            }}
-            className="w-full min-h-[44px] rounded-full bg-transparent hover:bg-[#E26D5C]/12 text-xs font-medium text-[#6B7F7C] hover:text-[#9B2F21] flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{t.settings.resetDemo}</span>
-          </button>
+          {/* Workspace Mode Switcher: Switch to demo data / Start over fresh */}
+          <div className="pt-2 border-t border-[var(--hairline-soft)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--muted)]">
+                {isHi ? 'Workspace mode' : 'Workspace mode'}
+              </span>
+              <span
+                data-testid="settings-current-mode"
+                className="text-xs font-mono text-[var(--ink)]"
+              >
+                {isFreshMode
+                  ? isHi
+                    ? 'Fresh workspace'
+                    : 'Fresh workspace'
+                  : isHi
+                    ? 'Demo · Maya'
+                    : 'Demo · Maya'}
+              </span>
+            </div>
 
-          <p className="text-[11px] text-center text-[#6B7F7C]">
-            Demo data. Not a real financial app.
-          </p>
+            {!confirmModeAction ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="settings-switch-demo-btn"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setConfirmModeAction('demo');
+                  }}
+                  className="min-h-[44px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--sage-100)]/50 text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5 text-[var(--teal-900)] dark:text-[var(--sage-300)] shrink-0" />
+                  <span className="truncate">
+                    {isFreshMode
+                      ? isHi
+                        ? 'Switch to demo data'
+                        : 'Switch to demo data'
+                      : isHi
+                        ? 'Reset demo data'
+                        : 'Switch to demo data'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-start-fresh-btn"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setConfirmModeAction('fresh');
+                  }}
+                  className="min-h-[44px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/12 hover:bg-[var(--coral-tint)] hover:text-[var(--coral-ink)] text-xs font-medium text-[var(--ink)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {isHi ? 'Start over fresh' : 'Start over fresh'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div
+                role="alertdialog"
+                aria-label={
+                  confirmModeAction === 'fresh'
+                    ? 'Confirm starting over fresh'
+                    : 'Confirm switching to demo data'
+                }
+                data-testid="settings-mode-confirm-box"
+                className="rounded-2xl bg-[var(--coral-tint)] border border-[var(--coral)]/30 p-3.5 space-y-2.5"
+              >
+                <p className="text-xs font-medium text-[var(--coral-ink)] leading-snug">
+                  {confirmModeAction === 'fresh'
+                    ? isHi
+                      ? 'Saara current data clear hoga aur ek clean empty workspace ke saath setup shuru hoga. Continue?'
+                      : 'Clear current data and start over with a genuinely empty workspace and setup wizard?'
+                    : isHi
+                      ? 'Current workspace replace hoke Maya ka full demo data load ho jayega. Continue?'
+                      : "Replace current workspace with Maya's full seeded demo data?"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmModeAction(null)}
+                    className="flex-1 min-h-[38px] rounded-full bg-[var(--surface-sheet)] text-xs font-medium text-[var(--ink)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="settings-mode-confirm-btn"
+                    onClick={() => {
+                      triggerHaptic([12, 24, 12]);
+                      const action = confirmModeAction;
+                      setConfirmModeAction(null);
+                      onClose();
+                      if (action === 'fresh') {
+                        onStartOverFresh();
+                      } else {
+                        if (isFreshMode) {
+                          onSwitchToDemo();
+                        } else {
+                          onResetWorkspace();
+                        }
+                      }
+                    }}
+                    className="flex-1 min-h-[38px] rounded-full bg-[var(--coral)] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {confirmModeAction === 'fresh' ? 'Start fresh' : 'Load demo data'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1 text-[11px] text-center text-[var(--muted)]">
+            <p>{t.coach.disclaimer}</p>
+            <p>
+              {isFreshMode
+                ? 'Local campus budget tracker · Not linked to a real bank.'
+                : 'Demo data. Not a real financial app.'}
+            </p>
+          </div>
         </div>
       </div>
     </SheetFrame>

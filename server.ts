@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createApiV1Router } from './src/server/api';
+import { ensureFreshDist } from './src/server/buildGuard';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -42,24 +43,52 @@ async function startServer() {
 
   app.use('/api/v1', createApiV1Router());
 
-  // Serve static image assets for any direct /src/assets references
-  app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
-
   const distDir = path.resolve(__dirname, 'dist');
   const distIndex = path.join(distDir, 'index.html');
-  const staticAssetExt = /\.(?:css|js|mjs|cjs|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|json|txt|xml)$/i;
+  const staticAssetExt =
+    /\.(?:css|js|mjs|cjs|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|json|webmanifest|txt|xml)$/i;
 
-  // Serve pre-bundled dist/ when available (reduces page load from 65+ module requests to ~4 requests,
-  // preventing Cloud Run / proxy burst "Rate exceeded" 429s and blank screens).
-  if (!USE_VITE_DEV && fs.existsSync(distIndex)) {
-    app.use(
-      '/assets',
-      express.static(path.join(distDir, 'assets'), {
-        immutable: true,
-        maxAge: '1y',
+  if (!USE_VITE_DEV) {
+    // Serve pre-bundled dist/ (cuts 70+ module requests to ~3 requests, avoiding proxy 429s).
+    // Kick off freshness rebuild asynchronously AFTER binding PORT so startup healthchecks pass immediately.
+    let buildingDist = false;
+    const triggerBackgroundBuild = () => {
+      if (buildingDist) return;
+      buildingDist = true;
+      void ensureFreshDist(__dirname, async () => {
+        console.log('Mintly: building fresh dist/ bundle...');
+        const { build } = await import('vite');
+        await build({
+          root: __dirname,
+          logLevel: 'warn',
+          build: {
+            outDir: 'dist.next',
+            emptyOutDir: true,
+          },
+        });
       })
-    );
-    app.use(express.static(distDir, { index: false }));
+        .then(({ rebuilt }) => {
+          if (rebuilt) {
+            console.log('Mintly: dist/ bundle rebuilt and swapped atomically.');
+          }
+        })
+        .catch((err) => {
+          console.error('Mintly: background dist build error:', err);
+        })
+        .finally(() => {
+          buildingDist = false;
+        });
+    };
+
+    const distAssetsMiddleware = express.static(path.join(distDir, 'assets'), {
+      immutable: true,
+      maxAge: '1y',
+    });
+    const distStaticMiddleware = express.static(distDir, { index: false });
+
+    app.use('/assets', (req, res, next) => distAssetsMiddleware(req, res, next));
+    app.use((req, res, next) => distStaticMiddleware(req, res, next));
+
     app.get('*', (req, res) => {
       if (
         req.path.startsWith('/assets/') ||
@@ -68,6 +97,7 @@ async function startServer() {
         req.path.startsWith('/api/') ||
         staticAssetExt.test(req.path)
       ) {
+        res.setHeader('Cache-Control', 'no-store');
         return res.status(404).type('text/plain').send('Not found');
       }
       res.setHeader(
@@ -76,24 +106,40 @@ async function startServer() {
       );
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
+
+      if (!fs.existsSync(distIndex)) {
+        triggerBackgroundBuild();
+        return res
+          .status(200)
+          .type('text/html')
+          .send(
+            '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mintly — Preparing workspace</title><meta http-equiv="refresh" content="2"></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;background:linear-gradient(180deg,#F9FBFA,#E2EFE6,#ECE8D0);color:#0E2B2B;"><div style="text-align:center;padding:24px;border-radius:24px;background:rgba(255,255,255,0.85);max-width:340px;"><p style="margin:0 0 8px;font-weight:600;font-size:18px;">Starting Mintly…</p><p style="margin:0;font-size:13px;opacity:0.75;">Finishing fresh bundle build, refreshing automatically.</p></div><script>setTimeout(function(){window.location.reload();},1500);</script></body></html>'
+          );
+      }
+
       return res.sendFile(distIndex, {
         etag: false,
         lastModified: false,
         cacheControl: false,
       });
     });
+
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Mintly full-stack server running on http://0.0.0.0:${PORT}`);
+      triggerBackgroundBuild();
+    });
   } else {
+    // Only mount Vite dev middleware cleanly without intercepting /src/assets?import as image/jpeg.
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Mintly full-stack server running on http://0.0.0.0:${PORT}`);
+    });
   }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Mintly full-stack server running on http://0.0.0.0:${PORT}`);
-  });
 }
 
 startServer().catch((err) => {

@@ -443,39 +443,40 @@ test('computeContextualNudges surfaces Indian student calendar & runway nudges',
   assert.ok(cautionNudges.some((n) => n.kind === 'exam'));
 });
 
-test('UNLOCK_REWARD deducts Mint Coins, equips cosmetics, and guards insufficient balance', () => {
+test('UNLOCK_REWARD deducts Mint Coins, equips Orb Themes, and guards insufficient balance', () => {
   const seed = createInitialSeedState('2026-11-14T08:30:00.000Z');
   assert.equal(seed.rewards?.coins, 240);
+  assert.equal(seed.rewards?.equippedThemeId, 'mint');
 
-  // Unlock Lo-Fi Headphones (120 coins)
+  // Unlock Aqua Orb Theme (90 coins)
   const afterUnlock = mintlyWorkspaceReducer(seed, {
     type: 'UNLOCK_REWARD',
-    itemId: 'mochi_headphones',
-    costCoins: 120,
+    itemId: 'aqua',
+    costCoins: 90,
     equip: true,
   });
-  assert.equal(afterUnlock.rewards?.coins, 120);
-  assert.ok(afterUnlock.rewards?.unlockedItemIds.includes('mochi_headphones'));
-  assert.equal(afterUnlock.rewards?.equippedAccessoryId, 'mochi_headphones');
+  assert.equal(afterUnlock.rewards?.coins, 150);
+  assert.ok(afterUnlock.rewards?.unlockedItemIds.includes('aqua'));
+  assert.equal(afterUnlock.rewards?.equippedThemeId, 'aqua');
 
-  // Re-equipping an already unlocked item costs 0 coins
+  // Re-equipping an already unlocked theme costs 0 coins
   const afterReEquip = mintlyWorkspaceReducer(afterUnlock, {
     type: 'UNLOCK_REWARD',
-    itemId: 'mochi_headphones',
-    costCoins: 120,
+    itemId: 'aqua',
+    costCoins: 90,
     equip: true,
   });
-  assert.equal(afterReEquip.rewards?.coins, 120);
+  assert.equal(afterReEquip.rewards?.coins, 150);
 
-  // Trying to unlock 200-coin item with 120 coins is a safe no-op
+  // Trying to unlock 180-coin Lilac theme with 150 coins is a safe no-op
   const afterGuard = mintlyWorkspaceReducer(afterUnlock, {
     type: 'UNLOCK_REWARD',
-    itemId: 'mochi_diwali_crown',
-    costCoins: 200,
+    itemId: 'lilac',
+    costCoins: 180,
     equip: true,
   });
-  assert.equal(afterGuard.rewards?.coins, 120);
-  assert.equal(afterGuard.rewards?.equippedAccessoryId, 'mochi_headphones');
+  assert.equal(afterGuard.rewards?.coins, 150);
+  assert.equal(afterGuard.rewards?.equippedThemeId, 'aqua');
 });
 
 test('APPLY_ONBOARDING updates allowance, stay type PG rent rule, and vault selection', () => {
@@ -500,6 +501,252 @@ test('APPLY_ONBOARDING updates allowance, stay type PG rent rule, and vault sele
 
   const report = validateWorkspaceInvariants(next, '2026-11-14T08:30:00.000Z');
   assert.equal(report.ok, true, `Invariants failed after onboarding: ${report.errors.join('; ')}`);
+});
+
+import { formatTimeIST12h, roundRupeePaise, toIstDateKey } from './finance';
+
+test('roundRupeePaise matches whole-rupee display across Home and Coach', () => {
+  assert.equal(roundRupeePaise(41070), 41100);
+  assert.equal(roundRupeePaise(41049), 41000);
+  assert.equal(fmtINR(roundRupeePaise(698200 / 17)), '₹411');
+});
+
+test('seed Nov activity has distinct same-day IST times and remaining categories <= 15%', () => {
+  const nowIso = '2026-11-14T08:30:00.000Z';
+  const seed = createInitialSeedState(nowIso);
+
+  const byDayTimes = new Map<string, Set<string>>();
+  const catTotals = new Map<string, number>();
+  let totalNovExpense = 0;
+
+  for (const tx of seed.transactions) {
+    const dayKey = toIstDateKey(tx.occurredAtUtc);
+    const timeLabel = formatTimeIST12h(tx.occurredAtUtc);
+    if (!byDayTimes.has(dayKey)) byDayTimes.set(dayKey, new Set());
+    const set = byDayTimes.get(dayKey)!;
+    assert.equal(set.has(timeLabel), false, `Duplicate time ${timeLabel} on ${dayKey}`);
+    set.add(timeLabel);
+
+    if (dayKey.startsWith('2026-11') && tx.status === 'posted' && tx.type === 'expense') {
+      totalNovExpense += tx.amountCents;
+      catTotals.set(tx.category, (catTotals.get(tx.category) ?? 0) + tx.amountCents);
+    }
+  }
+
+  const sortedCats = Array.from(catTotals.entries()).sort((a, b) => b[1] - a[1]);
+  const otherSum = sortedCats.slice(4).reduce((s, [, v]) => s + v, 0);
+  const otherShare = otherSum / totalNovExpense;
+  assert.ok(otherShare <= 0.15, `Remaining categories share ${otherShare} exceeds 15%`);
+});
+
+test('computeContextualNudges localizes copy into Hinglish when requested', () => {
+  const nowIso = '2026-11-14T08:30:00.000Z';
+  const seed = createInitialSeedState(nowIso);
+  const runway = computeAllowanceRunway({
+    profile: seed.profile,
+    accounts: seed.accounts,
+    transactions: seed.transactions,
+    recurring: seed.recurring,
+    nowUtcIso: nowIso,
+  });
+
+  const hinglishNudges = computeContextualNudges(
+    seed,
+    { ...runway, pace: 'caution' },
+    nowIso,
+    'hinglish'
+  );
+  assert.ok(hinglishNudges.some((n) => /ko due|baaki hain|chhote/i.test(n.body + n.title)));
+
+  const hiFee = hinglishNudges.find((n) => n.kind === 'fee');
+  assert.ok(hiFee);
+  assert.match(hiFee.title, /ko due/);
+  assert.doesNotMatch(hiFee.body, /ko due/);
+
+  const enNudges = computeContextualNudges(
+    seed,
+    { ...runway, pace: 'on_track' },
+    '2026-06-10T08:30:00.000Z',
+    'en'
+  );
+  const enFee = enNudges.find((n) => n.kind === 'fee');
+  assert.ok(enFee);
+  assert.match(enFee.title, /due \d{1,2} [A-Z][a-z]{2}/);
+  assert.doesNotMatch(enFee.body, /is due on/i);
+});
+
+import {
+  computeMonthlyLedgerTotals,
+  verifyMonthlySpendSanity,
+} from './finance';
+import {
+  repairRepeatedTransactionTimestamps,
+  sanitizeWorkspaceState,
+} from '../lib/storage';
+
+test('Activity hero & stat blocks match sum of current-month transactions across UTC/IST midnight & early month', () => {
+  // 2026-04-30T23:28:00.000Z === 2026-05-01 04:58 AM IST (1st of month in IST, previous month in UTC!)
+  const earlyMonthLateUtc = '2026-04-30T23:28:00.000Z';
+  const seed = createInitialSeedState(earlyMonthLateUtc);
+  const report = computeMonthlyMoneyReport(seed, earlyMonthLateUtc);
+  const sanity = verifyMonthlySpendSanity(seed.transactions, report);
+
+  assert.equal(report.monthKey, '2026-05');
+  assert.equal(sanity.ok, true, `Sanity failed: ${sanity.error}`);
+  assert.ok(report.totalSpentCents > 0, 'Current month spend must not be ₹0 on 1st of month');
+  assert.ok(report.totalIncomeCents > 0, 'Current month income must not be ₹0 on 1st of month');
+  assert.equal(report.savedCents, Math.max(0, report.totalIncomeCents - report.totalSpentCents));
+
+  // tx_01 must land on Today (2026-05-01 IST), never shifted to Yesterday
+  assert.equal(formatActivityDayHeader(seed.transactions[0].occurredAtUtc, earlyMonthLateUtc), 'Today');
+
+  // Verify exact sum matches Activity visible expense rows (including pending Scan & Pay, excluding savings transfers & reversed)
+  const withExtras: Transaction[] = [
+    {
+      id: 'tx_rapido_82',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'expense',
+      status: 'pending',
+      amountCents: 8200,
+      currency: 'INR',
+      category: 'transport',
+      merchant: 'Rapido',
+      occurredAtUtc: earlyMonthLateUtc,
+    },
+    {
+      id: 'tx_swiggy_250',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'expense',
+      status: 'posted',
+      amountCents: 25000,
+      currency: 'INR',
+      category: 'dining',
+      merchant: 'Swiggy',
+      occurredAtUtc: earlyMonthLateUtc,
+    },
+    {
+      id: 'tx_vault_goa',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'transfer',
+      status: 'posted',
+      amountCents: 20000,
+      currency: 'INR',
+      category: 'savings',
+      merchant: 'Vault: Goa Trip',
+      occurredAtUtc: earlyMonthLateUtc,
+    },
+    ...seed.transactions,
+  ];
+
+  const reportWithExtras = computeMonthlyMoneyReport(
+    { ...seed, transactions: withExtras },
+    earlyMonthLateUtc
+  );
+  const ledgerTotals = computeMonthlyLedgerTotals(withExtras, reportWithExtras.monthKey);
+  assert.equal(reportWithExtras.totalSpentCents, ledgerTotals.totalSpentCents);
+  assert.equal(reportWithExtras.totalSpentCents, report.totalSpentCents + 8200 + 25000);
+  assert.equal(verifyMonthlySpendSanity(withExtras, reportWithExtras).ok, true);
+});
+
+test('repairRepeatedTransactionTimestamps & sanitizeWorkspaceState fix repeated 4:58 AM timestamps and preserve varied ones', () => {
+  // 2026-12-05T23:28:00.000Z === 2026-12-06 04:58 AM IST
+  const clumpedUtc = '2026-12-05T23:28:00.000Z';
+  assert.equal(formatTimeIST12h(clumpedUtc), '4:58 AM');
+
+  const seed = createInitialSeedState('2026-12-05T23:28:00.000Z');
+  const clumpedTransactions: Transaction[] = [
+    {
+      id: 'tx_u1',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'expense',
+      status: 'posted',
+      amountCents: 8200,
+      currency: 'INR',
+      category: 'transport',
+      merchant: 'Rapido',
+      occurredAtUtc: clumpedUtc,
+    },
+    {
+      id: 'tx_u2',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'expense',
+      status: 'posted',
+      amountCents: 25000,
+      currency: 'INR',
+      category: 'dining',
+      merchant: 'Swiggy',
+      occurredAtUtc: clumpedUtc,
+    },
+    {
+      id: 'tx_u3',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'transfer',
+      status: 'posted',
+      amountCents: 20000,
+      currency: 'INR',
+      category: 'savings',
+      merchant: 'Vault: Goa Trip',
+      occurredAtUtc: clumpedUtc,
+    },
+    {
+      id: 'tx_u4',
+      ownerId: seed.profile.uid,
+      accountId: 'acc_bank',
+      type: 'transfer',
+      status: 'posted',
+      amountCents: 18000,
+      currency: 'INR',
+      category: 'trips',
+      merchant: 'UPI Settle · Priya',
+      occurredAtUtc: clumpedUtc,
+    },
+    ...seed.transactions.map((tx) => ({
+      ...tx,
+      // Simulate legacy seed where every tx had 4:58 AM on its day
+      occurredAtUtc: `${toIstDateKey(tx.occurredAtUtc)}T04:58:00+05:30`,
+    })),
+  ];
+
+  const sanitized = sanitizeWorkspaceState({
+    ...seed,
+    transactions: clumpedTransactions,
+  });
+
+  // No two transactions on the same day should share the same IST time, and 4:58 AM clump is gone
+  const byDay = new Map<string, Set<string>>();
+  let count458 = 0;
+  for (const tx of sanitized.transactions) {
+    const dayKey = toIstDateKey(tx.occurredAtUtc);
+    const timeLabel = formatTimeIST12h(tx.occurredAtUtc);
+    if (timeLabel === '4:58 AM') count458 += 1;
+    if (!byDay.has(dayKey)) byDay.set(dayKey, new Set());
+    const used = byDay.get(dayKey)!;
+    assert.equal(used.has(timeLabel), false, `Duplicate repaired time ${timeLabel} on ${dayKey}`);
+    used.add(timeLabel);
+  }
+  assert.equal(count458, 0, 'Repeated 4:58 AM timestamps must be repaired');
+
+  // Already-varied transactions must remain untouched
+  const freshSeed = createInitialSeedState('2026-11-14T08:30:00.000Z');
+  const untouched = repairRepeatedTransactionTimestamps(freshSeed.transactions);
+  assert.deepEqual(
+    untouched.map((t) => t.occurredAtUtc),
+    freshSeed.transactions.map((t) => t.occurredAtUtc)
+  );
+
+  // Multi-row SMS batch imports get distinct timestamps
+  const batch = parseImportTextFallback(
+    [SAMPLE_INDIAN_BANK_SMS[0].sms, SAMPLE_INDIAN_BANK_SMS[4].sms].join('\n'),
+    '2026-11-14T10:00:00.000Z'
+  );
+  assert.equal(batch.length, 2);
+  assert.notEqual(formatTimeIST12h(batch[0].dateIso), formatTimeIST12h(batch[1].dateIso));
 });
 
 

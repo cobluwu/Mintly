@@ -12,6 +12,7 @@ interface CardProps {
   onClick?: () => void;
   as?: 'div' | 'section' | 'article';
   ariaLabel?: string;
+  testId?: string;
 }
 
 /**
@@ -26,6 +27,7 @@ export const GlassCard: React.FC<CardProps & { variant?: 'card' | 'shell' }> = (
   as: Tag = 'section',
   variant = 'card',
   ariaLabel,
+  testId,
 }) => {
   const radiusClass = variant === 'shell' ? 'rounded-[30px]' : 'rounded-[24px]';
   const shouldPad = padded && !noPadding;
@@ -33,6 +35,7 @@ export const GlassCard: React.FC<CardProps & { variant?: 'card' | 'shell' }> = (
   return (
     <Tag
       aria-label={ariaLabel}
+      data-testid={testId}
       className={`mintly-elevation-l1 ${radiusClass} ${padClass} ${className}`}
     >
       {children}
@@ -54,6 +57,7 @@ export const WhiteCard: React.FC<CardProps> = ({
   onClick,
   as: Tag = 'section',
   ariaLabel,
+  testId,
 }) => {
   const shouldPad = padded && !noPadding;
   const divideClass = divideY ? 'divide-y divide-[var(--hairline-soft)] overflow-hidden' : '';
@@ -68,6 +72,7 @@ export const WhiteCard: React.FC<CardProps> = ({
         whileTap={{ scale: 0.985 }}
         transition={SPRING_BOUNCY}
         aria-label={ariaLabel}
+        data-testid={testId}
         onClick={() => {
           triggerHaptic(8);
           onClick();
@@ -80,7 +85,7 @@ export const WhiteCard: React.FC<CardProps> = ({
   }
 
   return (
-    <Tag aria-label={ariaLabel} className={baseClass}>
+    <Tag aria-label={ariaLabel} data-testid={testId} className={baseClass}>
       {children}
     </Tag>
   );
@@ -91,7 +96,12 @@ export const WhiteCard: React.FC<CardProps> = ({
  * 28px radius, pixel-grid texture overlay, subtle radial glow, inner highlight line, soft shadow.
  */
 export const TealFeatureCard: React.FC<
-  CardProps & { showDotGrid?: boolean }
+  CardProps & {
+    showDotGrid?: boolean;
+    overflowVisible?: boolean;
+    clean?: boolean;
+    backgroundDecoration?: React.ReactNode;
+  }
 > = ({
   children,
   className = '',
@@ -99,26 +109,35 @@ export const TealFeatureCard: React.FC<
   noPadding = false,
   as: Tag = 'article',
   showDotGrid = true,
+  overflowVisible = false,
+  clean = false,
+  backgroundDecoration,
   ariaLabel,
 }) => {
   const shouldPad = padded && !noPadding;
   return (
     <Tag
       aria-label={ariaLabel}
-      className={`mintly-elevation-l3 rounded-[28px] text-white relative overflow-hidden ${
-        shouldPad ? 'p-5' : ''
-      } ${className}`}
+      className={`${
+        clean
+          ? 'bg-gradient-to-br from-[#0E4442] via-[#0B3B3A] to-[#072928] shadow-[0_14px_30px_-20px_rgba(11,59,58,0.34)] dark:from-[#124D4A] dark:via-[#0D3C3A] dark:to-[#082928]'
+          : 'mintly-elevation-l3'
+      } rounded-[28px] text-white relative ${
+        overflowVisible ? 'overflow-visible' : 'overflow-hidden'
+      } ${shouldPad ? 'p-5' : ''} ${className}`}
     >
-      {showDotGrid && (
+      {!clean && (
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-32 mintly-card-dot-grid opacity-75 pointer-events-none [mask-image:linear-gradient(180deg,black_15%,transparent_100%)]"
-        />
+          className="absolute inset-0 rounded-[28px] overflow-hidden pointer-events-none"
+        >
+          {showDotGrid && (
+            <div className="absolute inset-x-0 top-0 h-32 mintly-card-dot-grid opacity-75 [mask-image:linear-gradient(180deg,black_15%,transparent_100%)]" />
+          )}
+          <div className="absolute -top-24 -right-20 w-56 h-56 rounded-full bg-[var(--sage-300)]/12 blur-3xl" />
+          {backgroundDecoration}
+        </div>
       )}
-      <div
-        aria-hidden="true"
-        className="absolute -top-24 -right-20 w-56 h-56 rounded-full bg-[var(--sage-300)]/12 blur-3xl pointer-events-none"
-      />
       <div className="relative z-10">{children}</div>
     </Tag>
   );
@@ -149,7 +168,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         <button
           type="button"
           onClick={onAction}
-          className="text-sm font-medium text-[var(--ink)] underline underline-offset-4 hover:text-[var(--teal-900)] cursor-pointer min-h-[36px] inline-flex items-center"
+          className="text-sm font-medium text-[var(--ink)] underline underline-offset-4 hover:text-[var(--teal-900)] cursor-pointer min-h-[44px] inline-flex items-center"
         >
           {actionLabel}
         </button>

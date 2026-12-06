@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { SegmentedToggle, type SegmentedOption } from './SegmentedToggle';
-import { MochiMascot, type MochiPoseMood } from '../brand/MochiMascot';
+import { Mochi, type MochiMood } from '../brand/Mochi';
 import { SPRING_BOUNCY, triggerHaptic } from '../../shared/motion';
 
 interface TopScreenHeaderProps<T extends string> {
@@ -9,8 +9,7 @@ interface TopScreenHeaderProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   layoutId: string;
-  mochiMood?: MochiPoseMood;
-  mochiAccessory?: string | null;
+  mochiMood?: MochiMood;
   onAvatarClick: () => void;
   avatarLabel?: string;
   limitRing?: {
@@ -25,8 +24,7 @@ export function TopScreenHeader<T extends string>({
   value,
   onChange,
   layoutId,
-  mochiMood = 'happy',
-  mochiAccessory = null,
+  mochiMood = 'chill',
   onAvatarClick,
   avatarLabel = 'Open workspace settings',
   limitRing,
@@ -91,9 +89,9 @@ export function TopScreenHeader<T extends string>({
             onAvatarClick();
           }}
           aria-label={avatarLabel}
-          className="w-11 h-11 rounded-full bg-white/75 backdrop-blur-xl border border-white/80 shadow-[0_8px_20px_-8px_rgba(14,43,43,0.22)] flex items-center justify-center overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B3B3A]"
+          className="w-11 h-11 rounded-full bg-white/80 backdrop-blur-xl border border-white/85 shadow-[0_8px_20px_-8px_rgba(14,43,43,0.22)] flex items-center justify-center overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B3B3A]"
         >
-          <MochiMascot mood={mochiMood} accessory={mochiAccessory} size={38} interactive={false} />
+          <Mochi mood={mochiMood} size={36} interactive={false} />
         </motion.button>
       </div>
     </header>

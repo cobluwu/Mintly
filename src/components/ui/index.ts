@@ -4,7 +4,7 @@ export { GlassCard, WhiteCard, TealFeatureCard, SectionHeader } from './Surfaces
 export { Pill, Chip, type PillVariant, type PillSize, type ChipVariant } from './Pill';
 export { StatBlock } from './StatBlock';
 export { IconBadge, type IconBadgeTone, type IconBadgeSize } from './IconBadge';
-export { AvatarStack, IllustratedAvatar, type AvatarMember } from './AvatarStack';
+export { AvatarStack, IllustratedAvatar, OrbAvatar, type AvatarMember } from './AvatarStack';
 export { EmptyState } from './EmptyState';
 export { Skeleton, type SkeletonVariant } from './Skeleton';
 export { SegmentedToggle, type SegmentedOption } from './SegmentedToggle';

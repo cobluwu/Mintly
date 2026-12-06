@@ -44,19 +44,28 @@ const EXPENSE_CATEGORIES: SpendingCategory[] = [
   'trips',
 ];
 
-const INCOME_SOURCES: Array<{ id: IncomeSource; label: string }> = [
-  { id: 'pocket_money', label: 'Pocket Money' },
-  { id: 'scholarship', label: 'Scholarship' },
-  { id: 'tutoring', label: 'Peer Tutoring' },
-  { id: 'stipend', label: 'Stipend' },
-  { id: 'gift', label: 'Gift / Shagun' },
-  { id: 'refund', label: 'Refund' },
-];
+function getIncomeSources(isHinglish: boolean): Array<{ id: IncomeSource; label: string }> {
+  return [
+    { id: 'pocket_money', label: 'Pocket Money' },
+    { id: 'scholarship', label: 'Scholarship' },
+    { id: 'tutoring', label: 'Peer Tutoring' },
+    { id: 'stipend', label: 'Stipend' },
+    { id: 'gift', label: isHinglish ? 'Gift / Shagun' : 'Gift' },
+    { id: 'refund', label: 'Refund' },
+  ];
+}
 
-const QUICK_MERCHANTS: Record<'expense' | 'income', string[]> = {
-  expense: ['Chai Tapri', 'College Canteen', 'Swiggy', 'Blinkit', 'Rapido', 'Local Xerox'],
-  income: ['Pocket Money', 'Scholarship', 'Peer Tutoring', 'Gift (Shagun)'],
-};
+function getQuickMerchants(isHinglish: boolean): Record<'expense' | 'income', string[]> {
+  return {
+    expense: ['Chai Tapri', 'College Canteen', 'Swiggy', 'Blinkit', 'Rapido', 'Local Xerox'],
+    income: [
+      'Pocket Money',
+      'Scholarship',
+      'Peer Tutoring',
+      isHinglish ? 'Gift (Shagun)' : 'Gift',
+    ],
+  };
+}
 
 const PAID_VIA_MODES: Array<{ id: PaymentMode; label: string }> = [
   { id: 'upi', label: 'UPI' },
@@ -74,12 +83,26 @@ function inferPaymentMode(accountType?: string): PaymentMode {
   return 'upi';
 }
 
+export interface TransactionSheetPrefill {
+  merchant?: string;
+  amountCents?: number;
+  paidToUpiId?: string;
+  note?: string;
+  txnRef?: string;
+  merchantCode?: string;
+  fromScanOrRequest?: boolean;
+  autoFocusAmount?: boolean;
+  requestId?: string;
+}
+
 interface TransactionBottomSheetProps {
   defaultType: 'expense' | 'income';
+  prefill?: TransactionSheetPrefill;
   workspace: MintlyWorkspaceState;
   cardControls: Record<string, CardControlState>;
   t: TranslationBundle;
   onClose: () => void;
+  onOpenFullScanner?: () => void;
   onSubmit: (payload: {
     type: 'expense' | 'income';
     merchant: string;
@@ -90,32 +113,55 @@ interface TransactionBottomSheetProps {
     paymentMode?: PaymentMode;
     paidToUpiId?: string;
     incomeSource?: IncomeSource;
+    fromScanOrRequest?: boolean;
+    requestId?: string;
   }) => void;
 }
 
 export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
   defaultType,
+  prefill,
   workspace,
   cardControls,
   t,
   onClose,
+  onOpenFullScanner,
   onSubmit,
 }) => {
+  const isHinglish = workspace.profile.language === 'hinglish';
+  const incomeSources = useMemo(() => getIncomeSources(isHinglish), [isHinglish]);
+  const quickMerchants = useMemo(() => getQuickMerchants(isHinglish), [isHinglish]);
+
   const spendAccounts = workspace.accounts;
   const [txType, setTxType] = useState<'expense' | 'income'>(defaultType);
-  const [amountStr, setAmountStr] = useState('0');
-  const [merchant, setMerchant] = useState('');
-  const [paidToUpiId, setPaidToUpiId] = useState<string | undefined>(undefined);
-  const [category, setCategory] = useState<SpendingCategory>(
-    defaultType === 'income' ? 'income' : 'dining'
+  const [amountStr, setAmountStr] = useState(() => {
+    if (!prefill?.amountCents || prefill.amountCents <= 0) return '0';
+    return prefill.amountCents % 100 === 0
+      ? String(prefill.amountCents / 100)
+      : (prefill.amountCents / 100).toFixed(2);
+  });
+  const [merchant, setMerchant] = useState(prefill?.merchant || '');
+  const [paidToUpiId, setPaidToUpiId] = useState<string | undefined>(prefill?.paidToUpiId);
+  const [note, setNote] = useState(prefill?.note || '');
+  const [fromScanOrRequest, setFromScanOrRequest] = useState<boolean>(
+    Boolean(prefill?.fromScanOrRequest)
   );
+  const [category, setCategory] = useState<SpendingCategory>(() => {
+    if (defaultType === 'income') return 'income';
+    if (prefill?.merchant) return suggestCategoryForMerchant(prefill.merchant, 'expense');
+    return 'dining';
+  });
   const [manualCategoryPicked, setManualCategoryPicked] = useState(false);
   const [incomeSource, setIncomeSource] = useState<IncomeSource>('pocket_money');
   const [accountId, setAccountId] = useState(
     spendAccounts[0]?.id || 'acc_bank'
   );
   const [paymentMode, setPaymentMode] = useState<PaymentMode>(() =>
-    defaultType === 'income' ? 'bank' : inferPaymentMode(spendAccounts[0]?.type)
+    prefill?.paidToUpiId
+      ? 'upi'
+      : defaultType === 'income'
+        ? 'bank'
+        : inferPaymentMode(spendAccounts[0]?.type)
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -127,6 +173,16 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
   const [qrFeedback, setQrFeedback] = useState<string | null>(null);
   const [qrLockPulse, setQrLockPulse] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Auto-focus the amount input immediately when opened without a prefilled amount
+  useEffect(() => {
+    if (prefill?.amountCents && prefill.amountCents > 0 && !prefill?.autoFocusAmount) return;
+    const rafId = window.requestAnimationFrame(() => {
+      amountInputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [prefill?.amountCents, prefill?.autoFocusAmount]);
 
   const merchantSuggestions = useMemo(() => {
     const history = workspace.transactions
@@ -134,14 +190,14 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
       .map((tx) => tx.merchant);
     return Array.from(
       new Set([
-        ...QUICK_MERCHANTS[txType],
+        ...quickMerchants[txType],
         ...(txType === 'expense'
           ? ['Zomato', 'Airtel Prepaid', 'Nescafe Stall', 'Metro DMRC', 'Apollo Pharmacy']
           : ['Internship Stipend', 'Book Refund']),
         ...history,
       ])
     ).slice(0, 16);
-  }, [workspace.transactions, txType]);
+  }, [workspace.transactions, txType, quickMerchants]);
 
   const handleMerchantChange = (nextName: string) => {
     setMerchant(nextName);
@@ -155,6 +211,20 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
   const selectedControl = cardControls[accountId];
   const isCardFrozen = txType === 'expense' && Boolean(selectedControl?.frozen);
   const amountCents = parseAmountToCents(amountStr) ?? 0;
+
+  const handleDirectAmountChange = (raw: string) => {
+    setError(null);
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      setAmountStr('0');
+      return;
+    }
+    const parts = cleaned.split('.');
+    const intPart = parts[0].replace(/^0+(?=\d)/, '') || '0';
+    const decPart = parts.length > 1 ? parts[1].slice(0, 2) : undefined;
+    if (intPart.length > 7) return;
+    setAmountStr(decPart !== undefined ? `${intPart}.${decPart}` : intPart);
+  };
 
   const appendDigit = (key: string) => {
     triggerHaptic(8);
@@ -233,6 +303,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
     setQrLockPulse(true);
     setMerchant(parsed.merchant);
     setPaidToUpiId(parsed.vpa);
+    setFromScanOrRequest(true);
     setManualCategoryPicked(false);
     setCategory(parsed.category);
     setPaymentMode('upi');
@@ -260,7 +331,15 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (scannerOpen) {
-        if (e.key === 'Escape') setScannerOpen(false);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setScannerOpen(false);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -271,8 +350,6 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         appendDigit('BACK');
-      } else if (e.key === 'Escape') {
-        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -295,7 +372,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
       merchant.trim() ||
       (txType === 'expense'
         ? `${t.categories[category]} Spend`
-        : INCOME_SOURCES.find((s) => s.id === incomeSource)?.label || 'Income');
+        : incomeSources.find((s) => s.id === incomeSource)?.label || 'Income');
 
     onSubmit({
       type: txType,
@@ -303,10 +380,12 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
       amountCents: cents,
       category: txType === 'income' ? 'income' : category,
       accountId,
-      note: '',
+      note: note.trim(),
       paymentMode: txType === 'income' ? 'bank' : paymentMode,
       paidToUpiId: txType === 'expense' ? paidToUpiId : undefined,
       incomeSource: txType === 'income' ? incomeSource : undefined,
+      fromScanOrRequest: txType === 'expense' ? fromScanOrRequest : false,
+      requestId: prefill?.requestId,
     });
     onClose();
   };
@@ -341,10 +420,10 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
           }
         }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[430px] rounded-t-[32px] sm:rounded-[32px] bg-[#F8FAF8] shadow-[0_-18px_50px_rgba(14,43,43,0.18)] border border-white px-5 pt-3 pb-6 max-h-[93vh] overflow-y-auto mintly-no-scrollbar text-[#0E2B2B]"
+        className="w-full sm:max-w-[430px] rounded-t-[32px] sm:rounded-[32px] bg-[var(--surface-sheet)] shadow-[0_-18px_50px_rgba(14,43,43,0.18)] border border-[var(--white-border)] px-5 pt-3 pb-6 max-h-[93vh] overflow-y-auto mintly-no-scrollbar text-[var(--ink)]"
       >
         <div
-          className="w-12 h-1.5 rounded-full bg-[#0E2B2B]/15 mx-auto mb-3 cursor-grab active:cursor-grabbing"
+          className="w-12 h-1.5 rounded-full bg-[var(--ink)]/15 mx-auto mb-3 cursor-grab active:cursor-grabbing"
           aria-hidden="true"
         />
 
@@ -357,13 +436,13 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                 triggerHaptic(8);
                 setScannerOpen(false);
               }}
-              className="min-h-[40px] px-3.5 rounded-full bg-[#0E2B2B]/[0.07] hover:bg-[#0E2B2B]/[0.12] text-xs font-medium text-[#0E2B2B] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-full bg-[var(--ink)]/[0.08] hover:bg-[var(--ink)]/[0.14] text-xs font-medium text-[var(--ink)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Entry</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1 p-1 rounded-full bg-[#0E2B2B]/[0.07]">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--ink)]/[0.08]">
               {(['expense', 'income'] as const).map((kind) => {
                 const active = txType === kind;
                 return (
@@ -382,14 +461,14 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                       setError(null);
                     }}
                     className={`relative min-h-[38px] px-4 rounded-full text-xs font-medium capitalize transition-colors cursor-pointer ${
-                      active ? 'text-[#0E2B2B]' : 'text-[#6B7F7C] hover:text-[#0E2B2B]'
+                      active ? 'text-[var(--ink)]' : 'text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="sheet-tx-type-pill"
                         transition={SPRING_BOUNCY}
-                        className="absolute inset-0 rounded-full bg-white shadow-sm"
+                        className="absolute inset-0 rounded-full bg-[var(--surface-l2)] shadow-sm"
                       />
                     )}
                     <span className="relative z-10">{kind}</span>
@@ -407,11 +486,15 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                 transition={SPRING_BOUNCY}
                 onClick={() => {
                   triggerHaptic(10);
-                  setScannerOpen(true);
+                  if (onOpenFullScanner) {
+                    onOpenFullScanner();
+                  } else {
+                    setScannerOpen(true);
+                  }
                 }}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#DDEFE3] hover:bg-[#cbe6d4] border border-[#0B3B3A]/15 text-xs font-medium text-[#0E2B2B] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-full bg-[var(--sage-100)] hover:opacity-90 border border-[var(--teal-900)]/15 text-xs font-medium text-[var(--ink)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <QrCode className="w-3.5 h-3.5 text-[#0B3B3A]" />
+                <QrCode className="w-3.5 h-3.5 text-[var(--teal-900)] dark:text-[var(--sage-300)]" />
                 <span>Scan QR</span>
               </motion.button>
             )}
@@ -420,7 +503,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="min-h-[44px] min-w-[44px] rounded-full bg-[#0E2B2B]/[0.06] hover:bg-[#0E2B2B]/[0.12] flex items-center justify-center text-[#0E2B2B] cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--ink)]/[0.08] hover:bg-[var(--ink)]/[0.14] flex items-center justify-center text-[var(--ink)] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -541,7 +624,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
 
               {/* Select Target Merchant QR Sticker */}
               <div className="space-y-1.5">
-                <p className="text-[11px] font-medium text-[#6B7F7C]">
+                <p className="text-[11px] font-medium text-[var(--muted)]">
                   Aim at a campus UPI QR sticker to simulate scan
                 </p>
                 <div className="flex items-center gap-1.5 overflow-x-auto mintly-no-scrollbar">
@@ -559,8 +642,8 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                         }}
                         className={`min-h-[36px] px-3 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#0B3B3A] text-white'
-                            : 'bg-white border border-[#0E2B2B]/10 text-[#0E2B2B] hover:bg-[#DDEFE3]/50'
+                            ? 'bg-[var(--teal-900)] text-white'
+                            : 'bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-[var(--ink)] hover:bg-[var(--sage-100)]/50'
                         }`}
                       >
                         {qr.label}
@@ -574,9 +657,9 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
               <button
                 type="button"
                 onClick={() => applyScannedQrUri(activeSampleQr.uri)}
-                className="w-full min-h-[48px] rounded-full bg-[#0B3B3A] hover:bg-[#14504D] text-white text-sm font-medium inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                className="w-full min-h-[48px] rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] text-white text-sm font-medium inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
-                <QrCode className="w-4 h-4 text-[#A9D6B8]" />
+                <QrCode className="w-4 h-4 text-[var(--sage-300)]" />
                 <span>Simulate QR Read ({activeSampleQr.label})</span>
               </button>
 
@@ -584,6 +667,10 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
               <div className="flex items-center gap-2">
                 <input
                   type="text"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="go"
                   value={customQrUri}
                   onChange={(e) => {
                     setCustomQrUri(e.target.value);
@@ -591,12 +678,12 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   }}
                   placeholder="Or paste upi://pay?pa=...&pn=...&am=..."
                   aria-label="Paste UPI QR URI"
-                  className="flex-1 min-h-[40px] px-3.5 rounded-full bg-white border border-[#0E2B2B]/10 font-mono text-[11px] text-[#0E2B2B] placeholder:text-[#6B7F7C] focus:outline-none focus:ring-2 focus:ring-[#0B3B3A]"
+                  className="flex-1 min-h-[40px] px-3.5 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 font-mono text-[11px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--teal-900)]"
                 />
                 <button
                   type="button"
                   onClick={() => applyScannedQrUri(customQrUri)}
-                  className="min-h-[40px] px-4 rounded-full bg-[#DDEFE3] hover:bg-[#cbe6d4] text-xs font-medium text-[#0E2B2B] cursor-pointer shrink-0"
+                  className="min-h-[40px] px-4 rounded-full bg-[var(--sage-100)] hover:opacity-90 text-xs font-medium text-[var(--ink)] cursor-pointer shrink-0"
                 >
                   Read URI
                 </button>
@@ -605,7 +692,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
               {qrFeedback && (
                 <p
                   role="status"
-                  className="text-xs font-medium text-[#0B3B3A] text-center px-2"
+                  className="text-xs font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] text-center px-2"
                 >
                   {qrFeedback}
                 </p>
@@ -620,29 +707,35 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
               transition={SPRING_BOUNCY}
             >
 
-        {/* Big Animated Amount Readout */}
+        {/* Big Editable Amount Readout (synchronized with tactile numpad) */}
         <div className="text-center py-2">
-          <div
+          <label
             data-testid="custom-numpad-amount"
             aria-live="polite"
-            className="inline-flex items-baseline justify-center font-display text-5xl font-medium tracking-[-0.03em] text-[#0E2B2B] tabular-nums"
+            className="inline-flex items-baseline justify-center font-display text-5xl font-medium tracking-[-0.03em] text-[var(--ink)] tabular-nums cursor-text"
           >
-            <span className="text-2xl text-[#6B7F7C] mr-1">₹</span>
-            <AnimatePresence mode="popLayout" initial={false}>
-              {amountStr.split('').map((ch, idx) => (
-                <motion.span
-                  key={`${idx}-${ch}`}
-                  initial={{ y: 12, opacity: 0, scale: 0.85 }}
-                  animate={{ y: 0, opacity: 1, scale: 1 }}
-                  exit={{ y: -10, opacity: 0, scale: 0.85 }}
-                  transition={SPRING_BOUNCY}
-                  className="inline-block"
-                >
-                  {ch}
-                </motion.span>
-              ))}
-            </AnimatePresence>
-          </div>
+            <span className="text-2xl text-[var(--muted)] mr-0.5 select-none">₹</span>
+            <input
+              ref={amountInputRef}
+              type="text"
+              inputMode="decimal"
+              enterKeyHint="done"
+              aria-label="Payment amount in rupees"
+              data-testid="tx-amount-input"
+              value={amountStr === '0' && prefill?.autoFocusAmount ? '' : amountStr}
+              placeholder="0"
+              onChange={(e) => handleDirectAmountChange(e.target.value)}
+              style={{
+                width: `${Math.max(1.1, (amountStr === '0' && prefill?.autoFocusAmount ? '0' : amountStr).length * 0.62 + 0.25)}em`,
+              }}
+              className="bg-transparent text-center font-display text-5xl font-medium tracking-[-0.03em] text-[var(--ink)] placeholder:text-[var(--ink)]/35 tabular-nums focus:outline-none min-w-[1.1em] max-w-[240px]"
+            />
+          </label>
+          {fromScanOrRequest && amountCents === 0 && (
+            <p className="text-[11px] font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] mt-0.5">
+              {isHinglish ? 'Kitna pay karna hai?' : 'Enter amount to pay'}
+            </p>
+          )}
 
           <div className="flex items-center justify-center gap-2 mt-2.5">
             {['20', '50', '100', '200'].map((preset) => (
@@ -656,7 +749,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   setError(null);
                   setAmountStr(preset);
                 }}
-                className="min-h-[36px] px-3.5 rounded-full bg-white border border-[#0E2B2B]/10 hover:bg-[#DDEFE3]/50 text-xs font-medium text-[#0E2B2B] tabular-nums cursor-pointer"
+                className="min-h-[36px] px-3.5 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 hover:bg-[var(--sage-100)]/50 text-xs font-medium text-[var(--ink)] tabular-nums cursor-pointer"
               >
                 ₹{preset}
               </motion.button>
@@ -684,15 +777,15 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   aria-pressed={active}
                   className={`min-h-[40px] px-3.5 rounded-full text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#0B3B3A] text-white shadow-sm'
-                      : 'bg-white border border-[#0E2B2B]/10 text-[#0E2B2B] hover:bg-[#DDEFE3]/40'
+                      ? 'bg-[var(--teal-900)] text-white shadow-sm'
+                      : 'bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-[var(--ink)] hover:bg-[var(--sage-100)]/40'
                   }`}
                 >
                   <Icon
                     name={style.icon}
                     size={15}
-                    color={active ? '#A9D6B8' : '#0E2B2B'}
-                    accentColor={active ? '#FFFFFF' : '#0B3B3A'}
+                    color={active ? '#A9D6B8' : 'var(--ink)'}
+                    accentColor={active ? '#FFFFFF' : 'var(--teal-900)'}
                   />
                   <span>{t.categories[cat] || style.labelShort}</span>
                 </motion.button>
@@ -701,7 +794,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-2 overflow-x-auto mintly-no-scrollbar py-2 -mx-1 px-1">
-            {INCOME_SOURCES.map((src) => {
+            {incomeSources.map((src) => {
               const active = incomeSource === src.id;
               return (
                 <motion.button
@@ -717,8 +810,8 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   aria-pressed={active}
                   className={`min-h-[38px] px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#0B3B3A] text-white shadow-sm'
-                      : 'bg-white border border-[#0E2B2B]/10 text-[#0E2B2B] hover:bg-[#DDEFE3]/40'
+                      ? 'bg-[var(--teal-900)] text-white shadow-sm'
+                      : 'bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-[var(--ink)] hover:bg-[var(--sage-100)]/40'
                   }`}
                 >
                   {src.label}
@@ -739,7 +832,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                 value={merchant}
                 onChange={(e) => handleMerchantChange(e.target.value)}
                 placeholder={txType === 'expense' ? 'Paid to (e.g. Chai Tapri)' : 'Where is it from?'}
-                className="w-full min-h-[44px] px-4 rounded-2xl bg-white border border-[#0E2B2B]/10 text-sm text-[#0E2B2B] placeholder:text-[#6B7F7C] focus:outline-none focus:ring-2 focus:ring-[#0B3B3A]"
+                className="w-full min-h-[44px] px-4 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--teal-900)]"
               />
               <datalist id="mintly-merchant-suggestions">
                 {merchantSuggestions.map((item) => (
@@ -761,7 +854,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   }
                   setError(null);
                 }}
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white border border-[#0E2B2B]/10 text-sm text-[#0E2B2B] focus:outline-none focus:ring-2 focus:ring-[#0B3B3A]"
+                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--teal-900)]"
               >
                 {spendAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -773,7 +866,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto mintly-no-scrollbar">
-            {QUICK_MERCHANTS[txType].map((name) => (
+            {quickMerchants[txType].map((name) => (
               <button
                 key={name}
                 type="button"
@@ -781,7 +874,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                   triggerHaptic(6);
                   handleMerchantChange(name);
                 }}
-                className="min-h-[34px] px-3 rounded-full bg-white border border-[#0E2B2B]/10 hover:bg-[#DDEFE3]/50 text-[11px] font-medium text-[#6B7F7C] hover:text-[#0E2B2B] whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[34px] px-3 rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 hover:bg-[var(--sage-100)]/50 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {name}
               </button>
@@ -789,21 +882,37 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
           </div>
 
           {txType === 'expense' && paidToUpiId && (
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-[#DDEFE3]/70 border border-[#0B3B3A]/15 text-[11px] font-mono text-[#0E2B2B]">
-              <span className="truncate">UPI ID: {paidToUpiId}</span>
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-[var(--sage-100)] border border-[var(--teal-900)]/15 text-[11px] font-mono text-[var(--ink)]">
+              <span className="truncate" data-testid="tx-upi-id-pill">
+                UPI ID: {paidToUpiId}
+              </span>
               <button
                 type="button"
                 onClick={() => setPaidToUpiId(undefined)}
-                className="text-[#6B7F7C] hover:text-[#0E2B2B] text-[10px] font-sans font-medium cursor-pointer shrink-0"
+                className="text-[var(--muted)] hover:text-[var(--ink)] text-[10px] font-sans font-medium cursor-pointer shrink-0"
               >
                 Clear
               </button>
             </div>
           )}
 
+          {(fromScanOrRequest || note.length > 0) && (
+            <label className="block">
+              <span className="sr-only">Payment note</span>
+              <input
+                type="text"
+                data-testid="tx-note-input"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={isHinglish ? 'Note (optional)' : 'Add a note (optional)'}
+                className="w-full min-h-[40px] px-3.5 rounded-2xl bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--teal-900)]"
+              />
+            </label>
+          )}
+
           {txType === 'expense' && (
             <div className="flex items-center gap-1.5 overflow-x-auto mintly-no-scrollbar">
-              <span className="text-[11px] font-medium text-[#6B7F7C] shrink-0 pr-1">
+              <span className="text-[11px] font-medium text-[var(--muted)] shrink-0 pr-1">
                 Paid via
               </span>
               {PAID_VIA_MODES.map((m) => {
@@ -819,8 +928,8 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                     }}
                     className={`min-h-[32px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#DDEFE3] text-[#0E2B2B] border border-[#0B3B3A]/20'
-                        : 'bg-white border border-[#0E2B2B]/10 text-[#6B7F7C] hover:text-[#0E2B2B]'
+                        ? 'bg-[var(--sage-100)] text-[var(--ink)] border border-[var(--teal-900)]/25'
+                        : 'bg-[var(--surface-l2)] border border-[var(--ink)]/10 text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     {m.label}
@@ -836,12 +945,12 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
           computeRoundUpPaise(amountCents) > 0 && (
             <div
               role="status"
-              className="mt-2.5 px-3.5 py-1.5 rounded-full bg-[#DDEFE3]/80 border border-[#0B3B3A]/15 text-[11px] font-medium text-[#0B3B3A] flex items-center justify-between gap-2"
+              className="mt-2.5 px-3.5 py-1.5 rounded-full bg-[var(--sage-100)] border border-[var(--teal-900)]/15 text-[11px] font-medium text-[var(--teal-900)] dark:text-[var(--sage-300)] flex items-center justify-between gap-2"
             >
               <span>
                 +{fmtINR(computeRoundUpPaise(amountCents))} saved via ₹10 round-up
               </span>
-              <span className="font-mono text-[10px] text-[#6B7F7C] truncate">
+              <span className="font-mono text-[10px] text-[var(--muted)] truncate">
                 {workspace.vaults.find((v) => v.id === workspace.roundUp?.targetVaultId)?.title ||
                   'Vault'}
               </span>
@@ -851,7 +960,7 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
         {(isCardFrozen || error) && (
           <div
             role="alert"
-            className="mt-2.5 px-3.5 py-2 rounded-2xl bg-[#E26D5C]/15 text-[#9B2F21] text-xs font-medium flex items-center gap-2"
+            className="mt-2.5 px-3.5 py-2 rounded-2xl bg-[var(--coral-tint)] text-[var(--coral-ink)] text-xs font-medium flex items-center gap-2"
           >
             {isCardFrozen && <Snowflake className="w-3.5 h-3.5 shrink-0" />}
             <span>
@@ -872,9 +981,9 @@ export const TransactionBottomSheet: React.FC<TransactionBottomSheetProps> = ({
                 transition={SPRING_BOUNCY}
                 onClick={() => appendDigit(key)}
                 aria-label={isBack ? 'Backspace' : key === '.' ? 'Decimal point' : key}
-                className="min-h-[48px] rounded-2xl bg-white hover:bg-[#DDEFE3]/40 border border-[#0E2B2B]/[0.07] font-display text-xl font-medium text-[#0E2B2B] flex items-center justify-center cursor-pointer shadow-[0_2px_6px_-2px_rgba(14,43,43,0.06)] select-none"
+                className="min-h-[48px] rounded-2xl bg-[var(--surface-l2)] hover:bg-[var(--sage-100)]/40 border border-[var(--ink)]/[0.08] font-display text-xl font-medium text-[var(--ink)] flex items-center justify-center cursor-pointer shadow-[0_2px_6px_-2px_rgba(14,43,43,0.06)] select-none"
               >
-                {isBack ? <Delete className="w-5 h-5 text-[#6B7F7C]" /> : key}
+                {isBack ? <Delete className="w-5 h-5 text-[var(--muted)]" /> : key}
               </motion.button>
             );
           })}

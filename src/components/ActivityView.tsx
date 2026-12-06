@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BarChart3,
+  CheckCircle2,
   ChevronDown,
+  Download,
   MessageSquarePlus,
   RotateCcw,
   Search,
@@ -21,12 +23,14 @@ import type {
 } from '../shared/types';
 import type { TranslationBundle } from '../shared/i18n';
 import {
+  computeMonthlyLedgerTotals,
   convertMinorUnits,
   fmtINR,
   formatActivityDayHeader,
   formatTimeIST12h,
-  resolveMascotState,
+  isCountableActivityTransaction,
   toIstDateKey,
+  verifyMonthlySpendSanity,
 } from '../shared/finance';
 import {
   SPRING_BOUNCY,
@@ -36,7 +40,7 @@ import {
   triggerHaptic,
 } from '../shared/motion';
 import { CategoryGlyph } from './CategoryArt';
-import type { MochiPoseMood } from './brand/MochiMascot';
+import { resolveMochiMood } from './brand/mochiLogic';
 import {
   Chip,
   EmptyState,
@@ -64,9 +68,12 @@ interface ActivityViewProps {
   isImporting?: boolean;
   t: TranslationBundle;
   onOpenImport: () => void;
+  onOpenExport: () => void;
   onOpenReport: () => void;
   onOpenSettings: () => void;
   onReverseTransaction: (txId: string) => void;
+  onDismissPending?: (txId: string) => void;
+  onVerifyTransaction?: (txId: string) => void;
   onChangeCategory: (txId: string, category: SpendingCategory) => void;
   onUpdateNote: (txId: string, note: string) => void;
   onSplitTransaction: (tx: Transaction) => void;
@@ -108,6 +115,14 @@ const TRUST_LABEL = {
   pending: 'Pending',
 } as const;
 
+interface CategorySegment {
+  key: SpendingCategory;
+  label: string;
+  amountCents: number;
+  percent: number;
+  color: string;
+}
+
 interface ActivityRowProps {
   tx: Transaction;
   categoryLabel: string;
@@ -115,6 +130,8 @@ interface ActivityRowProps {
   isOpen: boolean;
   onToggleExpand: () => void;
   onReverse: (txId: string) => void;
+  onDismissPending?: (txId: string) => void;
+  onVerify?: (txId: string) => void;
   onChangeCategory: (txId: string, category: SpendingCategory) => void;
   onUpdateNote: (txId: string, note: string) => void;
   onSplit: (tx: Transaction) => void;
@@ -128,6 +145,8 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
   isOpen,
   onToggleExpand,
   onReverse,
+  onDismissPending,
+  onVerify,
   onChangeCategory,
   onUpdateNote,
   onSplit,
@@ -137,13 +156,19 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(tx.note || '');
 
-  const modeStr = tx.paymentMode ? MODE_LABEL[tx.paymentMode] || tx.paymentMode : 'UPI';
+  const isVaultTransfer = tx.category === 'savings';
+  const modeStr = isVaultTransfer
+    ? t.activity.transferMode
+    : tx.paymentMode
+      ? MODE_LABEL[tx.paymentMode] || tx.paymentMode
+      : 'UPI';
   const trustStatus = resolveTransactionTrustStatus(tx);
   const canReverse = tx.status === 'posted';
-  const canSplit = tx.type === 'expense' && tx.status === 'posted';
-  const trayWidth = canReverse && canSplit ? 128 : canReverse || canSplit ? 70 : 0;
+  const canDismissPending = tx.status === 'pending' && Boolean(onDismissPending);
+  const canSplit = tx.type === 'expense' && tx.status === 'posted' && !isVaultTransfer;
+  const trayWidth =
+    canReverse && canSplit ? 128 : canReverse || canSplit || canDismissPending ? 78 : 0;
   const timeStr = formatTimeIST12h(tx.occurredAtUtc);
-  const captionText = `${categoryLabel} · ${modeStr} · ${accountName} · ${timeStr}`;
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,14 +177,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
   };
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
-      transition={SPRING_BOUNCY}
-      className="relative overflow-hidden bg-white"
-    >
+    <div className="relative overflow-hidden bg-[var(--surface-l2)]">
       {/* Swipe Left Quick Action Tray */}
       {trayWidth > 0 && (
         <div className="absolute inset-y-0 right-0 flex items-center gap-1.5 pr-3 bg-[var(--surface-tint)]">
@@ -172,14 +190,14 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                 onSplit(tx);
               }}
             >
-              Split
+              {t.home.splitBill}
             </Pill>
           )}
           {canReverse && (
             <Pill
               variant="danger"
               size="sm"
-              ariaLabel={`Reverse ${tx.merchant}`}
+              ariaLabel={`${t.activity.reverse} ${tx.merchant}`}
               icon={<RotateCcw className="w-3 h-3" />}
               onClick={() => {
                 triggerHaptic(14);
@@ -187,7 +205,23 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                 onReverse(tx.id);
               }}
             >
-              Undo
+              {t.activity.reverse}
+            </Pill>
+          )}
+          {canDismissPending && onDismissPending && (
+            <Pill
+              variant="danger"
+              size="sm"
+              data-testid={`activity-swipe-dismiss-${tx.id}`}
+              ariaLabel={`Dismiss ${tx.merchant}`}
+              icon={<X className="w-3 h-3" />}
+              onClick={() => {
+                triggerHaptic(12);
+                setRevealed(false);
+                onDismissPending(tx.id);
+              }}
+            >
+              Dismiss
             </Pill>
           )}
         </div>
@@ -209,7 +243,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
             setRevealed(false);
           }
         }}
-        className="relative z-10 bg-white"
+        className="relative z-10 bg-[var(--surface-l2)]"
       >
         <button
           type="button"
@@ -222,7 +256,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
             onToggleExpand();
           }}
           aria-expanded={isOpen}
-          className="w-full min-h-[64px] py-3.5 px-4 flex items-start justify-between gap-3 text-left cursor-pointer hover:bg-[var(--surface-subtle)]/60 transition-colors"
+          className="w-full min-h-[68px] py-3.5 px-4 flex items-start justify-between gap-3 text-left cursor-pointer hover:bg-[var(--surface-subtle)]/60 transition-colors"
         >
           <div className="flex items-start gap-3 flex-1 min-w-0">
             <div className="pt-0.5 shrink-0">
@@ -235,40 +269,56 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                 className={`text-sm font-medium leading-snug line-clamp-2 ${
                   tx.status === 'reversed'
                     ? 'line-through text-[var(--muted)]'
-                    : 'text-[var(--ink)]'
+                    : isVaultTransfer
+                      ? 'text-[var(--ink)]'
+                      : 'text-[var(--ink)]'
                 }`}
               >
                 {tx.merchant}
               </p>
 
-              <p
-                title={captionText}
-                className="text-xs text-[var(--muted)] leading-snug line-clamp-2"
-              >
-                {captionText}
+              {/* Line 1: Category · Payment Mode */}
+              <p className="text-xs text-[var(--muted)] leading-snug truncate">
+                <span>{categoryLabel}</span>
+                <span aria-hidden="true"> · </span>
+                <span className={isVaultTransfer ? 'font-medium text-[var(--ink)]/75' : ''}>
+                  {modeStr}
+                </span>
+              </p>
+
+              {/* Line 2: Time (never wraps alone) · Account */}
+              <p className="text-[11px] text-[var(--muted)] leading-snug flex items-center gap-1.5 min-w-0">
+                <span className="whitespace-nowrap shrink-0 tabular-nums">{timeStr}</span>
+                <span aria-hidden="true" className="shrink-0">·</span>
+                <span className="truncate min-w-0">{accountName}</span>
               </p>
 
               {/* Show Pending and Self-reported inline trust badges cleanly */}
-              {(trustStatus === 'pending' || trustStatus === 'self_reported') && (
-                <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                  {trustStatus === 'pending' ? (
-                    <Chip variant="amber" className="text-[10px] px-2 py-0.5">
-                      Pending
-                    </Chip>
-                  ) : (
-                    <Chip variant="neutral" className="text-[10px] px-2 py-0.5">
-                      Self-reported
-                    </Chip>
-                  )}
-                </div>
-              )}
+              {!isVaultTransfer &&
+                (trustStatus === 'pending' || trustStatus === 'self_reported') && (
+                  <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                    {trustStatus === 'pending' ? (
+                      <Chip variant="amber" className="text-[10px] px-2 py-0.5">
+                        {TRUST_LABEL.pending}
+                      </Chip>
+                    ) : (
+                      <Chip variant="neutral" className="text-[10px] px-2 py-0.5">
+                        {TRUST_LABEL.self_reported}
+                      </Chip>
+                    )}
+                  </div>
+                )}
             </div>
           </div>
 
           <div className="flex items-start gap-1.5 shrink-0 pt-0.5">
             <div className="flex flex-col items-end gap-1">
-              {tx.type === 'income' && tx.status !== 'reversed' ? (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--sage-100)] text-[var(--teal-900)] font-mono text-[13px] font-semibold tabular-nums">
+              {isVaultTransfer && tx.status !== 'reversed' ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-subtle)] border border-[var(--ink)]/10 text-[var(--muted)] font-mono text-[13px] font-medium tabular-nums">
+                  {fmtINR(tx.amountCents)}
+                </span>
+              ) : tx.type === 'income' && tx.status !== 'reversed' ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--sage-100)] text-[var(--sage-ink)] font-mono text-[13px] font-semibold tabular-nums">
                   +{fmtINR(tx.amountCents)}
                 </span>
               ) : (
@@ -286,14 +336,14 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
 
               {tx.roundUpPaise ? (
                 <Chip variant="sage" className="font-mono text-[10px] tabular-nums px-2 py-0.5">
-                  +{fmtINR(tx.roundUpPaise)} saved
+                  +{fmtINR(tx.roundUpPaise)} {t.activity.saved.toLowerCase()}
                 </Chip>
               ) : null}
             </div>
 
             <ChevronDown
               className={`w-4 h-4 text-[var(--muted)] mt-1 transition-transform duration-200 ${
-                isOpen ? 'rotate-180 text-[var(--teal-900)]' : ''
+                isOpen ? 'rotate-180 text-[var(--sage-ink)]' : ''
               }`}
             />
           </div>
@@ -321,20 +371,22 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                 <div className="rounded-[16px] bg-[var(--surface-subtle)] border border-[var(--hairline-soft)] p-3 space-y-1.5 text-[11px] font-mono">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
-                      {tx.type === 'income' ? 'From' : 'Paid to'}:{' '}
+                      {tx.type === 'income' ? t.activity.fromPrefix : t.activity.paidToPrefix}:{' '}
                       <span className="text-[var(--ink)] font-medium">
                         {tx.merchant}
                         {tx.paidToUpiId ? ` (${tx.paidToUpiId})` : ''}
                       </span>
                     </span>
                     <span>
-                      Mode: <span className="text-[var(--ink)] font-medium">{modeStr}</span>
+                      {t.activity.modeLabel}:{' '}
+                      <span className="text-[var(--ink)] font-medium">{modeStr}</span>
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      Account: <span className="text-[var(--ink)] font-medium">{accountName}</span>
+                      {t.activity.accountLabel}:{' '}
+                      <span className="text-[var(--ink)] font-medium">{accountName}</span>
                     </span>
                     <span>
                       {formatActivityDayHeader(tx.occurredAtUtc)} · {timeStr} IST
@@ -343,7 +395,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <span>
-                      Trust:{' '}
+                      {t.activity.trustLabel}:{' '}
                       <span className="text-[var(--ink)] font-medium">
                         {tx.status === 'reversed' ? 'Reversed' : TRUST_LABEL[trustStatus]}
                       </span>
@@ -368,7 +420,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                         placeholder="Add a note (e.g., Mess extra thali with Aarav)..."
                         autoFocus
                         maxLength={120}
-                        className="w-full min-h-[40px] px-3 rounded-[14px] bg-white border border-[var(--teal-900)]/30 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--teal-900)]"
+                        className="w-full min-h-[44px] px-3 rounded-[14px] bg-[var(--surface-subtle)] border border-[var(--teal-900)]/30 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--teal-900)]"
                       />
                     </label>
                     <div className="flex items-center justify-end gap-2">
@@ -392,7 +444,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                 {/* Row Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    {tx.type === 'expense' && (
+                    {tx.type === 'expense' && !isVaultTransfer && (
                       <label className="flex items-center gap-1.5 text-[11px]">
                         <span className="text-[var(--muted)]">Category:</span>
                         <select
@@ -401,7 +453,7 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                           onChange={(e) =>
                             onChangeCategory(tx.id, e.target.value as SpendingCategory)
                           }
-                          className="min-h-[34px] px-2.5 rounded-full bg-white border border-[var(--ink)]/14 text-[var(--ink)] text-[11px] font-medium focus:outline-none focus:border-[var(--teal-900)] cursor-pointer"
+                          className="min-h-[44px] px-3 rounded-full bg-[var(--surface-subtle)] border border-[var(--ink)]/14 text-[var(--ink)] text-xs font-medium focus:outline-none focus:border-[var(--teal-900)] cursor-pointer"
                         >
                           {EXPENSE_CATEGORY_OPTIONS.map((cat) => (
                             <option key={cat} value={cat}>
@@ -422,12 +474,25 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                           setEditingNote(true);
                         }}
                       >
-                        {tx.note ? 'Edit note' : 'Add note'}
+                        {tx.note ? t.activity.editNote : t.activity.addNote}
                       </Pill>
                     )}
                   </div>
 
                   <div className="flex items-center gap-2 ml-auto">
+                    {tx.status === 'pending' && tx.type === 'income' && onVerify && (
+                      <Pill
+                        variant="ink"
+                        size="sm"
+                        icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        onClick={() => {
+                          triggerHaptic(12);
+                          onVerify(tx.id);
+                        }}
+                      >
+                        Mark as received
+                      </Pill>
+                    )}
                     {canSplit && (
                       <Pill
                         variant="sage-soft"
@@ -435,17 +500,23 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
                         icon={<Users className="w-3.5 h-3.5" />}
                         onClick={() => onSplit(tx)}
                       >
-                        Split this
+                        {t.activity.splitThis}
                       </Pill>
                     )}
-                    {canReverse && (
+                    {(canReverse || tx.status === 'pending') && (
                       <Pill
                         variant="danger"
                         size="sm"
                         icon={<RotateCcw className="w-3.5 h-3.5" />}
-                        onClick={() => onReverse(tx.id)}
+                        onClick={() => {
+                          if (tx.status === 'pending' && onDismissPending) {
+                            onDismissPending(tx.id);
+                          } else {
+                            onReverse(tx.id);
+                          }
+                        }}
                       >
-                        Reverse
+                        {tx.status === 'pending' ? 'Dismiss' : t.activity.reverse}
                       </Pill>
                     )}
                   </div>
@@ -455,7 +526,96 @@ const SwipeableActivityRow: React.FC<ActivityRowProps> = ({
           )}
         </AnimatePresence>
       </motion.div>
-    </motion.div>
+    </div>
+  );
+};
+
+const CategoryBreakdownSheet: React.FC<{
+  open: boolean;
+  allCategories: CategorySegment[];
+  totalSpentCents: number;
+  t: TranslationBundle;
+  onSelectCategory: (cat: SpendingCategory) => void;
+  onClose: () => void;
+}> = ({ open, allCategories, totalSpentCents, t, onSelectCategory, onClose }) => {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.activity.categoryBreakdownTitle}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 bg-[#0E2B2B]/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 36, opacity: 0 }}
+            transition={SPRING_GENTLE}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[84vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[var(--surface-sheet)] border border-[var(--white-border)] p-5 sm:p-6 shadow-[0_-18px_48px_-14px_rgba(14,43,43,0.24)] space-y-4 text-[var(--ink)]"
+          >
+            <div className="w-10 h-1 rounded-full bg-[var(--ink)]/15 mx-auto sm:hidden" />
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-medium tracking-[-0.02em] text-[var(--ink)]">
+                  {t.activity.categoryBreakdownTitle}
+                </h2>
+                <p className="text-xs text-[var(--muted)] mt-0.5">
+                  {t.activity.categoryBreakdownSubtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close category breakdown"
+                className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--surface-l2)] border border-[var(--ink)]/10 flex items-center justify-center text-[var(--ink)] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-[var(--hairline-soft)] rounded-[20px] bg-[var(--surface-l2)] border border-[var(--hairline-soft)] overflow-hidden">
+              {allCategories.map((item) => {
+                const share =
+                  totalSpentCents > 0 ? Math.round((item.amountCents / totalSpentCents) * 100) : 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      onSelectCategory(item.key);
+                      onClose();
+                    }}
+                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CategoryGlyph category={item.key} size={36} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[var(--ink)] truncate">
+                          {item.label}
+                        </p>
+                        <p className="text-[11px] font-mono text-[var(--muted)] tabular-nums">
+                          {share}% of spend
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-semibold text-[var(--ink)] tabular-nums shrink-0">
+                      {fmtINR(item.amountCents)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 
@@ -467,9 +627,12 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
   isImporting = false,
   t,
   onOpenImport,
+  onOpenExport,
   onOpenReport,
   onOpenSettings,
   onReverseTransaction,
+  onDismissPending,
+  onVerifyTransaction,
   onChangeCategory,
   onUpdateNote,
   onSplitTransaction,
@@ -478,6 +641,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<ActivityFilters>(DEFAULT_ACTIVITY_FILTERS);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [breakdownSheetOpen, setBreakdownSheetOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const accountMap = useMemo(
@@ -485,22 +649,11 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     [workspace.accounts]
   );
 
-  const mascotState = resolveMascotState({
+  const mochiPoseMood = resolveMochiMood({
     runway,
     budgets,
     vaults: workspace.vaults,
-  });
-
-  const mochiPoseMood: MochiPoseMood =
-    mascotState.mood === 'celebrate'
-      ? 'celebrating'
-      : mascotState.mood === 'caution'
-        ? 'worried'
-        : mascotState.mood === 'coach'
-          ? 'thinking'
-          : runway.pace === 'ahead'
-            ? 'chill'
-            : 'happy';
+  }).mood;
 
   // Monthly category shares + Today day-of-month marker for TealFeatureCard Hero
   const heroAnalytics = useMemo(() => {
@@ -513,7 +666,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
 
     const totals = new Map<SpendingCategory, number>();
     for (const tx of workspace.transactions) {
-      if (tx.status !== 'posted' || tx.type !== 'expense') continue;
+      if (!isCountableActivityTransaction(tx) || tx.type !== 'expense') continue;
+      if (tx.category === 'savings') continue;
       if (toIstDateKey(tx.occurredAtUtc).slice(0, 7) !== currentMonthKey) continue;
       const amt = convertMinorUnits(tx.amountCents);
       totals.set(tx.category, (totals.get(tx.category) ?? 0) + amt);
@@ -522,37 +676,58 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     const sorted = Array.from(totals.entries()).sort((a, b) => b[1] - a[1]);
     const total = sorted.reduce((acc, [, v]) => acc + v, 0);
 
-    const topFour = sorted.slice(0, 4).map(([cat, amountCents], idx) => ({
+    // Load-time sanity check: Activity hero & stat row must always match workspace.transactions
+    const ledgerTotals = computeMonthlyLedgerTotals(workspace.transactions, currentMonthKey);
+    const sanity = verifyMonthlySpendSanity(workspace.transactions, monthlyReport);
+    if (!sanity.ok) {
+      console.error('[ActivityView sanity check]', sanity.error);
+    }
+
+    const allCategories: CategorySegment[] = sorted.map(([cat, amountCents], idx) => ({
       key: cat,
       label: t.categories[cat],
       amountCents,
-      percent: total > 0 ? Math.max(4, Math.round((amountCents / total) * 100)) : 25,
-      color: SEGMENT_PALETTE[idx],
+      percent: total > 0 ? Math.max(3, Math.round((amountCents / total) * 100)) : 25,
+      color: idx < 4 ? SEGMENT_PALETTE[idx] : SEGMENT_PALETTE[4],
     }));
 
-    const otherAmount = sorted.slice(4).reduce((acc, [, v]) => acc + v, 0);
-    if (otherAmount > 0) {
-      topFour.push({
-        key: 'savings',
-        label: 'Other',
-        amountCents: otherAmount,
-        percent: total > 0 ? Math.max(4, Math.round((otherAmount / total) * 100)) : 10,
+    const topFour = allCategories.slice(0, 4);
+    const remainingCategories = allCategories.slice(4);
+    const remainingAmount = remainingCategories.reduce((acc, c) => acc + c.amountCents, 0);
+
+    const barSegments = [...topFour];
+    if (remainingAmount > 0 && total > 0) {
+      barSegments.push({
+        key: 'festivals',
+        label: `+${remainingCategories.length} ${t.activity.moreCategories}`,
+        amountCents: remainingAmount,
+        percent: Math.max(4, Math.round((remainingAmount / total) * 100)),
         color: SEGMENT_PALETTE[4],
       });
     }
 
+    const authoritativeSpentCents = ledgerTotals.totalSpentCents;
+    const authoritativeIncomeCents = ledgerTotals.totalIncomeCents;
+    const authoritativeSavedCents = ledgerTotals.savedCents;
+
     const deltaCents =
       monthlyReport.previousMonthSpentCents > 0
-        ? monthlyReport.totalSpentCents - monthlyReport.previousMonthSpentCents
+        ? authoritativeSpentCents - monthlyReport.previousMonthSpentCents
         : 0;
 
     return {
       todayPercent,
-      segments: topFour,
+      barSegments,
+      topFourLegend: topFour,
+      remainingCount: remainingCategories.length,
+      allCategories,
+      totalSpentInHeroCents: authoritativeSpentCents,
+      totalIncomeInHeroCents: authoritativeIncomeCents,
+      totalSavedInHeroCents: authoritativeSavedCents,
       deltaCents,
       hasPrevMonth: monthlyReport.previousMonthSpentCents > 0,
     };
-  }, [workspace.transactions, monthlyReport, t.categories]);
+  }, [workspace.transactions, monthlyReport, t.categories, t.activity.moreCategories]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -589,7 +764,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     });
   }, [workspace.transactions, filter, query, filters, t.categories]);
 
-  // Group chronologically by IST calendar date ("Today", "Yesterday", "12 Nov") with day total
+  // Group chronologically by IST calendar date and sort by time within each day
   const grouped = useMemo(() => {
     const nowIso = new Date().toISOString();
     const sorted = [...filtered].sort(
@@ -602,19 +777,20 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
 
     for (const tx of sorted) {
       const dateKey = toIstDateKey(tx.occurredAtUtc);
-      const amt = tx.status === 'reversed' ? 0 : convertMinorUnits(tx.amountCents);
-      const signed = tx.type === 'income' ? amt : tx.type === 'expense' ? -amt : 0;
+      const isTransfer = tx.category === 'savings';
+      const amt = isCountableActivityTransaction(tx) ? convertMinorUnits(tx.amountCents) : 0;
+      const signed = tx.type === 'income' ? amt : tx.type === 'expense' && !isTransfer ? -amt : 0;
       const bucket = byDate.get(dateKey);
       if (bucket) {
         bucket.items.push(tx);
         bucket.netCents += signed;
-        if (tx.type === 'expense') bucket.spentCents += amt;
+        if (tx.type === 'expense' && !isTransfer) bucket.spentCents += amt;
       } else {
         byDate.set(dateKey, {
           label: formatActivityDayHeader(tx.occurredAtUtc, nowIso),
           items: [tx],
           netCents: signed,
-          spentCents: tx.type === 'expense' ? amt : 0,
+          spentCents: tx.type === 'expense' && !isTransfer ? amt : 0,
         });
       }
     }
@@ -638,7 +814,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
       <PageHeader
         layoutId="activity-mode-toggle"
         title={t.activity.title}
-        subtitle={`${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'} across ${workspace.accounts.length} accounts`}
+        subtitle={`${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'} ${t.activity.entriesAcrossAccounts} ${workspace.accounts.length} accounts`}
         value={filter}
         onChange={setFilter}
         options={[
@@ -647,18 +823,28 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
           { value: 'income', label: t.activity.income },
         ]}
         mochiMood={mochiPoseMood}
-        mochiAccessory={workspace.rewards?.equippedAccessoryId}
         onAvatarClick={onOpenSettings}
         titleRightAction={
-          <Pill
-            variant="ghost"
-            size="sm"
-            icon={<Upload className="w-3.5 h-3.5 text-[var(--teal-900)]" />}
-            onClick={onOpenImport}
-            className="bg-white/55 hover:bg-white/85 border-[var(--ink)]/12"
-          >
-            {t.activity.importCsv}
-          </Pill>
+          <div className="flex items-center gap-1.5">
+            <Pill
+              variant="ghost"
+              size="sm"
+              icon={<Download className="w-3.5 h-3.5 text-[var(--sage-ink)]" />}
+              onClick={onOpenExport}
+              className="bg-white/60 hover:bg-white/85 dark:bg-[#122120]/75 dark:hover:bg-[#172B29] border-[var(--ink)]/12"
+            >
+              {workspace.profile.language === 'hinglish' ? 'Export' : 'Export'}
+            </Pill>
+            <Pill
+              variant="ghost"
+              size="sm"
+              icon={<Upload className="w-3.5 h-3.5 text-[var(--sage-ink)]" />}
+              onClick={onOpenImport}
+              className="bg-white/60 hover:bg-white/85 dark:bg-[#122120]/75 dark:hover:bg-[#172B29] border-[var(--ink)]/12"
+            >
+              {t.activity.importCsv}
+            </Pill>
+          </div>
         }
       />
 
@@ -667,10 +853,10 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         <TealFeatureCard className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0">
-              <p className="text-[13px] font-medium text-white/80">This month so far</p>
+              <p className="text-[13px] font-medium text-white/80">{t.activity.thisMonthSoFar}</p>
               <StatBlock
                 label=""
-                valueCents={monthlyReport.totalSpentCents}
+                valueCents={heroAnalytics.totalSpentInHeroCents}
                 tone="dark"
                 size="lg"
                 className="[&>p:first-child]:hidden"
@@ -699,29 +885,28 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
               <span
                 className={`rounded-full text-[11px] font-medium px-2.5 py-1 inline-flex items-center gap-1 tabular-nums ${
                   heroAnalytics.deltaCents <= 0
-                    ? 'bg-[var(--sage-300)]/20 text-[var(--sage-100)] border border-[var(--sage-300)]/30'
+                    ? 'bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30'
                     : 'bg-[var(--coral)]/22 text-[#FFDAD4] border border-[var(--coral)]/35'
                 }`}
               >
                 {heroAnalytics.deltaCents <= 0 ? '↓' : '↑'}{' '}
-                {fmtINR(Math.abs(heroAnalytics.deltaCents))} vs last month
+                {fmtINR(Math.abs(heroAnalytics.deltaCents))} {t.activity.vsLastMonth}
               </span>
             ) : (
-              <span className="rounded-full text-[11px] font-medium px-2.5 py-1 bg-[var(--sage-300)]/20 text-[var(--sage-100)] border border-[var(--sage-300)]/30">
-                Active monthly cycle
+              <span className="rounded-full text-[11px] font-medium px-2.5 py-1 bg-[var(--sage-300)]/20 text-[#DDEFE3] border border-[var(--sage-300)]/30">
+                {t.activity.activeMonthlyCycle}
               </span>
             )}
             {monthlyReport.topCategory && (
               <span className="text-[11px] text-white/70">
-                Top: {t.categories[monthlyReport.topCategory]}
+                {t.activity.topPrefix}: {t.categories[monthlyReport.topCategory]}
               </span>
             )}
           </div>
 
           {/* Segmented Category Share Bar + Today Pin Marker */}
-          <div className="pt-3 pb-1 space-y-2.5">
+          <div className="pt-3 pb-1 space-y-3">
             <div className="relative">
-              {/* Today pin marker */}
               <div
                 aria-hidden="true"
                 style={{ left: `${heroAnalytics.todayPercent}%` }}
@@ -735,10 +920,10 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
                 aria-label="Category spending breakdown"
                 className="relative h-8 rounded-lg overflow-hidden bg-white/[0.08] flex gap-[3px] p-[2px]"
               >
-                {heroAnalytics.segments.length > 0 ? (
-                  heroAnalytics.segments.map((seg) => (
+                {heroAnalytics.barSegments.length > 0 ? (
+                  heroAnalytics.barSegments.map((seg, idx) => (
                     <div
-                      key={seg.key}
+                      key={`${seg.key}-${idx}`}
                       title={`${seg.label}: ${fmtINR(seg.amountCents)}`}
                       style={{
                         width: `${seg.percent}%`,
@@ -753,20 +938,38 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
               </div>
             </div>
 
-            {heroAnalytics.segments.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-white/80">
-                {heroAnalytics.segments.map((seg) => (
-                  <span key={seg.key} className="inline-flex items-center gap-1.5">
+            {/* Clean Top-4 Legend + Single "+N more" Chip Opening Breakdown Sheet */}
+            {heroAnalytics.topFourLegend.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[11px] leading-snug text-white/85">
+                {heroAnalytics.topFourLegend.map((seg) => (
+                  <span
+                    key={seg.key}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
                     <span
                       style={{ backgroundColor: seg.color }}
                       className="w-2 h-2 rounded-full shrink-0"
                     />
                     <span>{seg.label}</span>
-                    <span className="font-mono text-white/65 tabular-nums">
+                    <span className="font-mono text-white/70 tabular-nums">
                       {fmtINR(seg.amountCents)}
                     </span>
                   </span>
                 ))}
+
+                {heroAnalytics.remainingCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="activity-more-categories"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setBreakdownSheetOpen(true);
+                    }}
+                    className="min-h-[44px] inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/22 border border-white/25 px-3.5 text-[11px] font-medium text-white cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    +{heroAnalytics.remainingCount} {t.activity.moreCategories}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -777,21 +980,21 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
       <motion.div variants={STAGGER_ITEM}>
         <WhiteCard className="grid grid-cols-3 gap-2 py-4 px-4 divide-x divide-[var(--hairline-soft)]">
           <div className="min-w-0 pr-1">
-            <p className="text-[11px] text-[var(--muted)]">Money in</p>
-            <p className="font-mono text-sm font-semibold text-[var(--teal-900)] tabular-nums mt-0.5">
-              +{fmtINR(monthlyReport.totalIncomeCents)}
+            <p className="text-[11px] text-[var(--muted)] truncate">{t.activity.moneyIn}</p>
+            <p className="font-mono text-sm font-semibold text-[var(--positive-ink)] tabular-nums mt-0.5">
+              +{fmtINR(heroAnalytics.totalIncomeInHeroCents)}
             </p>
           </div>
           <div className="min-w-0 px-2.5">
-            <p className="text-[11px] text-[var(--muted)]">Money out</p>
+            <p className="text-[11px] text-[var(--muted)] truncate">{t.activity.moneyOut}</p>
             <p className="font-mono text-sm font-semibold text-[var(--ink)] tabular-nums mt-0.5">
-              -{fmtINR(monthlyReport.totalSpentCents)}
+              -{fmtINR(heroAnalytics.totalSpentInHeroCents)}
             </p>
           </div>
           <div className="min-w-0 pl-2.5">
-            <p className="text-[11px] text-[var(--muted)]">Saved</p>
-            <p className="font-mono text-sm font-semibold text-[var(--teal-800)] tabular-nums mt-0.5">
-              {fmtINR(monthlyReport.savedCents)}
+            <p className="text-[11px] text-[var(--muted)] truncate">{t.activity.saved}</p>
+            <p className="font-mono text-sm font-semibold text-[var(--sage-ink)] tabular-nums mt-0.5">
+              {fmtINR(heroAnalytics.totalSavedInHeroCents)}
             </p>
           </div>
         </WhiteCard>
@@ -805,17 +1008,19 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
             <Search className="w-4 h-4 text-[var(--muted)] ml-3 shrink-0 pointer-events-none" />
             <input
               type="search"
+              enterKeyHint="search"
+              autoCapitalize="none"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.activity.searchPlaceholder}
-              className="w-full min-w-0 min-h-[42px] pl-2.5 pr-2 bg-transparent text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
+              className="w-full min-w-0 min-h-[44px] pl-2.5 pr-2 bg-transparent text-[13px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="w-8 h-8 rounded-full hover:bg-[var(--ink)]/10 text-[var(--muted)] flex items-center justify-center shrink-0 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-[var(--ink)]/10 text-[var(--muted)] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -824,12 +1029,12 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
 
           <Pill
             variant={activeFilterCount > 0 ? 'ink' : 'white'}
-            size="sm"
+            size="md"
             icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
             onClick={() => setFilterSheetOpen(true)}
-            className="min-h-[40px] px-3.5"
+            className="min-h-[44px] px-3.5"
           >
-            {activeFilterCount > 0 ? `Filter (${activeFilterCount})` : 'Filter'}
+            {activeFilterCount > 0 ? `${t.activity.filter} (${activeFilterCount})` : t.activity.filter}
           </Pill>
         </GlassCard>
 
@@ -873,9 +1078,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
             <button
               type="button"
               onClick={() => setFilters(DEFAULT_ACTIVITY_FILTERS)}
-              className="text-[11px] font-medium text-[var(--teal-900)] underline underline-offset-2 px-1.5 py-1 cursor-pointer"
+              className="text-xs font-medium text-[var(--sage-ink)] underline underline-offset-2 px-3 min-h-[44px] cursor-pointer"
             >
-              Reset
+              {t.activity.reset}
             </button>
           </div>
         )}
@@ -897,10 +1102,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         <motion.div variants={STAGGER_ITEM}>
           <EmptyState
             mood="thinking"
-            accessory={workspace.rewards?.equippedAccessoryId}
             title={t.activity.empty}
-            description="Try clearing your search or adjusting filters to see your full UPI & campus cashflow."
-            actionLabel={query || activeFilterCount > 0 || filter !== 'all' ? 'Reset Filters' : undefined}
+            description={t.activity.emptyDesc}
+            actionLabel={query || activeFilterCount > 0 || filter !== 'all' ? t.activity.reset : undefined}
             onAction={
               query || activeFilterCount > 0 || filter !== 'all'
                 ? () => {
@@ -923,16 +1127,15 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
                   : fmtINR(0);
 
             return (
-              <motion.section
+              <section
                 key={group.dateKey}
-                variants={STAGGER_ITEM}
                 className="space-y-2"
               >
                 <div className="flex items-center justify-between gap-2 px-1">
                   <h2 className="text-xs font-medium text-[var(--muted)]">{group.label}</h2>
                   <span
                     className={`font-mono text-xs font-medium tabular-nums ${
-                      group.netCents > 0 ? 'text-[var(--teal-900)]' : 'text-[var(--ink)]'
+                      group.netCents > 0 ? 'text-[var(--positive-ink)]' : 'text-[var(--ink)]'
                     }`}
                   >
                     {totalText}
@@ -940,31 +1143,41 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
                 </div>
 
                 <WhiteCard noPadding divideY>
-                  <AnimatePresence initial={false}>
-                    {group.items.map((tx) => (
-                      <SwipeableActivityRow
-                        key={tx.id}
-                        tx={tx}
-                        categoryLabel={t.categories[tx.category]}
-                        accountName={accountMap.get(tx.accountId) || 'Student Savings'}
-                        isOpen={expandedId === tx.id}
-                        onToggleExpand={() =>
-                          setExpandedId((curr) => (curr === tx.id ? null : tx.id))
-                        }
-                        onReverse={onReverseTransaction}
-                        onChangeCategory={onChangeCategory}
-                        onUpdateNote={onUpdateNote}
-                        onSplit={onSplitTransaction}
-                        t={t}
-                      />
-                    ))}
-                  </AnimatePresence>
+                  {group.items.map((tx) => (
+                    <SwipeableActivityRow
+                      key={tx.id}
+                      tx={tx}
+                      categoryLabel={t.categories[tx.category]}
+                      accountName={accountMap.get(tx.accountId) || 'Student Savings'}
+                      isOpen={expandedId === tx.id}
+                      onToggleExpand={() =>
+                        setExpandedId((curr) => (curr === tx.id ? null : tx.id))
+                      }
+                      onReverse={onReverseTransaction}
+                      onDismissPending={onDismissPending}
+                      onVerify={onVerifyTransaction}
+                      onChangeCategory={onChangeCategory}
+                      onUpdateNote={onUpdateNote}
+                      onSplit={onSplitTransaction}
+                      t={t}
+                    />
+                  ))}
                 </WhiteCard>
-              </motion.section>
+              </section>
             );
           })}
         </div>
       )}
+
+      {/* Full Category Breakdown Sheet opened from "+N more" */}
+      <CategoryBreakdownSheet
+        open={breakdownSheetOpen}
+        allCategories={heroAnalytics.allCategories}
+        totalSpentCents={heroAnalytics.totalSpentInHeroCents}
+        t={t}
+        onSelectCategory={(cat) => setFilters((prev) => ({ ...prev, category: cat }))}
+        onClose={() => setBreakdownSheetOpen(false)}
+      />
 
       {/* Multi-Facet Filter Bottom Sheet */}
       <ActivityFilterSheet

@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { ScanLine } from 'lucide-react';
 import { triggerHaptic } from '../../shared/motion';
 
 export type NavTabKey = 'home' | 'activity' | 'plans' | 'circles' | 'coach';
@@ -7,17 +8,21 @@ export type NavTabKey = 'home' | 'activity' | 'plans' | 'circles' | 'coach';
 interface FloatingBottomNavProps {
   activeTab: NavTabKey;
   onSelectTab: (tab: NavTabKey) => void;
+  onOpenScanner?: () => void;
   labels: Record<NavTabKey, string>;
+  coachPrefix?: string;
 }
 
 const NavLineIcon: React.FC<{ tab: NavTabKey; active: boolean }> = ({
   tab,
   active,
 }) => {
-  const strokeColor = active ? '#0E2B2B' : '#FFFFFF';
+  const strokeColor = active
+    ? 'var(--ink)'
+    : 'currentColor';
   const common = {
     stroke: strokeColor,
-    strokeWidth: 1.75,
+    strokeWidth: active ? 1.9 : 1.7,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
   };
@@ -77,65 +82,85 @@ const TAB_ORDER: NavTabKey[] = ['home', 'activity', 'plans', 'circles', 'coach']
 export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
   activeTab,
   onSelectTab,
+  onOpenScanner,
   labels,
+  coachPrefix = 'Ask',
 }) => {
   return (
     <nav
       aria-label="Primary navigation"
-      className="pointer-events-auto flex items-center justify-evenly gap-1 w-full max-w-[390px] p-1.5 rounded-full bg-[#0E2B2B]/[0.18] backdrop-blur-2xl border border-white/45 shadow-[0_20px_44px_-14px_rgba(14,43,43,0.28),inset_0_1px_0_rgba(255,255,255,0.5)]"
+      className="pointer-events-auto flex items-center justify-evenly gap-0.5 w-full max-w-[390px] p-1 rounded-full bg-white/60 dark:bg-[#0D1E1D]/80 backdrop-blur-2xl border border-white/75 dark:border-white/14 shadow-[0_18px_42px_-12px_rgba(14,43,43,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_20px_44px_-14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(232,242,237,0.1)]"
     >
       {TAB_ORDER.map((tab) => {
         const active = activeTab === tab;
         const isCoach = tab === 'coach';
-        const label = isCoach ? `Ask ${labels[tab]}` : labels[tab];
+        const label = isCoach ? `${coachPrefix} ${labels[tab]}` : labels[tab];
 
         return (
-          <motion.button
-            key={tab}
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
-            onClick={() => {
-              triggerHaptic(8);
-              onSelectTab(tab);
-            }}
-            aria-label={labels[tab]}
-            aria-current={active ? 'page' : undefined}
-            className={`relative min-h-[44px] min-w-[44px] h-11 px-1 rounded-full flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B3B3A] transition-colors duration-150 ${
-              active
-                ? 'bg-white/38 border border-white/65 shadow-[0_8px_24px_-6px_rgba(255,255,255,0.65)]'
-                : 'bg-white/15 hover:bg-white/28 border border-white/20'
-            }`}
-          >
-            <motion.span
-              aria-hidden={!active}
-              initial={false}
-              animate={{
-                width: active ? 'auto' : 0,
-                opacity: active ? 1 : 0,
+          <React.Fragment key={tab}>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+              onClick={() => {
+                triggerHaptic(8);
+                onSelectTab(tab);
               }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="inline-flex items-center overflow-hidden shrink-0"
-            >
-              <span
-                className={`whitespace-nowrap font-medium text-[#0E2B2B] select-none ${
-                  isCoach ? 'pl-2 pr-1.5 text-[12.5px]' : 'pl-2.5 pr-1.5 text-[13px]'
-                }`}
-              >
-                {label}
-              </span>
-            </motion.span>
-
-            <span
-              className={`flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-colors duration-150 ${
+              aria-label={labels[tab]}
+              aria-current={active ? 'page' : undefined}
+              className={`relative min-h-[44px] min-w-[44px] h-11 px-0.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] transition-colors duration-150 ${
                 active
-                  ? 'bg-white shadow-[0_4px_16px_rgba(255,255,255,0.9),0_4px_12px_rgba(14,43,43,0.12)]'
-                  : ''
+                  ? 'bg-white/85 dark:bg-white/14 border border-white dark:border-white/25 shadow-[0_8px_20px_-8px_rgba(14,43,43,0.16)] dark:shadow-none text-[#0E2B2B] dark:text-[#E8F2ED]'
+                  : 'bg-white/35 dark:bg-white/[0.05] hover:bg-white/65 dark:hover:bg-white/[0.12] border border-white/55 dark:border-white/10 text-[#0E2B2B]/80 dark:text-[#D5E6DE]'
               }`}
             >
-              <NavLineIcon tab={tab} active={active} />
-            </span>
-          </motion.button>
+              <motion.span
+                aria-hidden={!active}
+                initial={false}
+                animate={{
+                  width: active ? 'auto' : 0,
+                  opacity: active ? 1 : 0,
+                }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="inline-flex items-center overflow-hidden shrink-0"
+              >
+                <span
+                  className={`whitespace-nowrap font-medium text-[#0E2B2B] dark:text-[#E8F2ED] select-none ${
+                    isCoach ? 'pl-2 pr-1 text-[11.5px]' : 'pl-2 pr-1 text-[12px]'
+                  }`}
+                >
+                  {label}
+                </span>
+              </motion.span>
+
+              <span
+                className={`flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-colors duration-150 ${
+                  active
+                    ? 'bg-[#E9F3EC] dark:bg-[#A9D6B8] text-[#0E2B2B] shadow-[inset_0_1px_2px_rgba(14,43,43,0.06)] dark:shadow-none'
+                    : ''
+                }`}
+              >
+                <NavLineIcon tab={tab} active={active} />
+              </span>
+            </motion.button>
+
+            {tab === 'home' && onOpenScanner && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                onClick={() => {
+                  triggerHaptic(10);
+                  onOpenScanner();
+                }}
+                aria-label="Scan QR"
+                data-testid="bottom-nav-scan-button"
+                className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-full bg-[var(--teal-900)] hover:bg-[var(--teal-800)] dark:bg-[#A9D6B8] dark:hover:bg-[#95CAA7] text-white dark:text-[#0E2B2B] flex items-center justify-center shrink-0 cursor-pointer shadow-[0_8px_18px_-6px_rgba(11,59,58,0.45)] focus-visible:outline-2 focus-visible:outline-[var(--teal-900)] transition-colors duration-150"
+              >
+                <ScanLine className="w-[18px] h-[18px]" strokeWidth={2} />
+              </motion.button>
+            )}
+          </React.Fragment>
         );
       })}
     </nav>

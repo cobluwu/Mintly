@@ -18,6 +18,7 @@ interface PageShellProps {
   children: React.ReactNode;
   className?: string;
   contentClassName?: string;
+  maxWidthClass?: string;
   bottomNavPadding?: boolean;
   collapseThreshold?: number;
 }
@@ -31,6 +32,7 @@ export const PageShell: React.FC<PageShellProps> = ({
   children,
   className = '',
   contentClassName = '',
+  maxWidthClass = 'max-w-[430px]',
   bottomNavPadding = true,
   collapseThreshold = 96,
 }) => {
@@ -63,8 +65,8 @@ export const PageShell: React.FC<PageShellProps> = ({
 
         {/* Centered Mobile-First App Column with 20px side gutters & safe areas */}
         <main
-          className={`flex-1 w-full max-w-[430px] mx-auto px-5 pt-[calc(env(safe-area-inset-top,0px)+16px)] ${
-            bottomNavPadding ? 'pb-[calc(env(safe-area-inset-bottom,0px)+112px)]' : 'pb-16'
+          className={`flex-1 w-full ${maxWidthClass} mx-auto px-5 pt-[calc(env(safe-area-inset-top,0px)+16px)] ${
+            bottomNavPadding ? 'pb-[calc(env(safe-area-inset-bottom,0px)+140px)]' : 'pb-16'
           } ${contentClassName}`}
         >
           {children}
